@@ -1,0 +1,271 @@
+# FFBL Architecture
+
+How the Franklin Fantasy Baseball League site fits together: what runs where, how data flows, and where each rule lives. For setup, deploys and migrations, see [RUNBOOK.md](RUNBOOK.md).
+
+> **Status (2026-11):** this describes the code as it is today. A refactor that moves business logic out of route handlers into a domain layer is in progress. The target is described at the end, in [Where this is heading](#where-this-is-heading). Update this document as each step lands.
+
+---
+
+## What it is
+
+FFBL is a deep-format fantasy baseball league: 16 franchises, each with an MLB roster plus AAA, AA and A farm teams, tradeable future draft picks, and ten years of history. This app replaces the league's original Ruby on Rails site. It gives every manager one place to:
+
+- manage their franchise, including roster moves checked against league rules
+- build and negotiate multi-team trades
+- run the annual draft
+- browse league history back to 2015
+
+## Stack
+
+| Layer | Choice |
+| :--- | :--- |
+| Framework | Next.js 16 (App Router, React 19, React Compiler) on Vercel |
+| Database | PostgreSQL on Neon, via Prisma 7 with the `@prisma/adapter-pg` driver adapter |
+| Auth | NextAuth v4: email magic link (Resend) and Google OAuth, JWT sessions |
+| UI | Tailwind 4, dnd-kit (drag and drop), `@xyflow/react` (trade flow diagram), Tiptap (rich text) |
+| Email | Resend + React Email templates (`src/emails/`) |
+| Media | Cloudinary (team logos, document images) |
+| AI | Vercel AI SDK v6 with Google Gemini |
+| External data | MLB Stats API (`statsapi.mlb.com`), public and unauthenticated |
+
+## Repository layout
+
+```
+ffbl/                        git root
+├── README.md
+├── docs/
+│   ├── ARCHITECTURE.md      this file
+│   └── RUNBOOK.md           setup, deploy, migration, cutover
+└── new-ffbl/                the Next.js app (Vercel Root Directory)
+    ├── prisma/
+    │   ├── schema.prisma    the full data model, both eras
+    │   └── seed*.ts         positions, league settings, history seeds
+    ├── scripts/             one-off ETL from the legacy dump + MLB sync
+    └── src/
+        ├── app/             pages (server components) and app/api route handlers
+        ├── components/      client components, grouped by feature
+        ├── emails/          React Email templates
+        └── lib/             prisma client, roster rules, MiLB team map, helpers
+```
+
+---
+
+## System context
+
+```mermaid
+flowchart LR
+    U["Manager's browser"] --> APP["Next.js app on Vercel"]
+    APP --> DB[("Neon Postgres<br/>modern 2026+ tables<br/>legacy 2015–2025 tables")]
+    APP -.stats, bios, search.-> MLB["MLB Stats API"]
+    APP -.headshots by mlbId.-> CDN["img.mlbstatic.com"]
+    APP --> MAIL["Resend"]
+    APP --> AI["Gemini"]
+    APP --> CLD["Cloudinary"]
+```
+
+## How a request flows
+
+There are two paths, and most features use both.
+
+1. **Reads go through server components.** About 20 pages and dashboard widgets query Prisma directly and render HTML, passing data down to client components as props. Examples: `app/page.tsx` (dashboard), `app/teams/[teamId]`, `app/trades/build/page.tsx`. Pages that must always show live data set `export const revalidate = 0`.
+2. **Writes go through API route handlers.** Interactive screens are `"use client"` components: the trade builder, player search, draft room, team edit page and Commissioner Center. They `fetch()` JSON route handlers under `src/app/api/` (33 of them). Today those handlers hold most of the business rules as well as the database writes.
+
+There are no server actions yet.
+
+Identity comes from `getServerSession(authOptions)`. The JWT carries the user's `id`, `role` (`OWNER`, `COMMISH` or `ADMIN`) and `teamId`. Mutating routes must derive identity from the session, never from the request body.
+
+---
+
+## Data model: two eras in one database
+
+`prisma/schema.prisma` holds 35 models.
+
+- **Legacy (2015–2025).** 14 `Legacy*` models are `@@map`ped onto the original Rails tables (`players`, `users`, `transactions`, …), which use lowercase names and `Int` ids. They are a **read-only archive**: restored from the legacy database dump and never written by the app.
+- **Modern (2026+).** 21 PascalCase models with CUID string ids, e.g. `User`, `Team`, `Player`, `Trade`, `TradeAsset`, `TradeApproval`, `Transaction`, `DraftPick`, `Season`, `LeagueSettings`. Plus NextAuth's `Account`, `Session` and `VerificationToken`.
+
+**The bridge between eras is one field: `Player.legacyId`.** Every modern player keeps the id they had on the old site. The unified transaction feed (`GET /api/transactions`) uses it to look up a player's legacy rows, translates them into the modern shape, and merges them into one timeline tagged `MODERN` or `LEGACY`. That route is currently the only place that reads both eras.
+
+The legacy translation rules:
+
+| Legacy row | Modern type |
+| :--- | :--- |
+| no team before | ADD |
+| no team after | DROP |
+| team changed | TRADE |
+| league field mentions DL | injured list move |
+
+Other modelling choices worth knowing:
+
+- **Trades are asset-driven.** A `Trade` has no single "other team". Each `TradeAsset` says where one player or pick comes from and goes to (`fromTeamId` → `toTeamId`), so a four-team deal is no harder to represent than a two-team one. Assets also store name snapshots (team, player, pick) so history reads correctly after rebrands and retirements.
+- **Co-managers** are several `User` rows on the same `teamId`. `isPrimaryManager` marks the one with final authority, who owns that team's trade approvals.
+- **JSON columns:** `Player.mlbRawData` (full MLB profile, including career and year-by-year stats), `Trade.aiAnalysis`, `TradeApproval.correspondingMoves`, `ProspectRanking.scouting`. None are typed in code yet.
+- **Images are never stored.** Headshots are built from `mlbId` (`img.mlbstatic.com/...`) and rendered with a plain `<img onError>` so missing ones hide quietly.
+- **`LeagueSettings`** is a single row (`id: 1`). Default limits are 25 MLB, 6 each at AAA/AA/A, 5 IL and 2 NA. `il60Limit: null` means the 60-day IL is unlimited. `GET /api/settings` creates the row with these defaults if it's missing.
+
+---
+
+## The domain
+
+### Roster rules ("the Bouncer")
+
+The rules live in `src/lib/roster-rules.ts`. Every player move goes through `PATCH /api/players/[playerId]`, which runs these checks in order:
+
+```mermaid
+flowchart TD
+    A["Move requested"] --> B{"Locked on the 60-day IL?"}
+    B -->|"yes, not a drop"| BX["Blocked until the unlock date"]
+    B -->|"no, or dropping"| D{"Moving to AAA/AA/A?"}
+    D -->|no| G
+    D -->|yes| E{"Bouncer: eligible<br/>for that level?"}
+    E -->|no| EX["Blocked, with the reason"]
+    E -->|yes| F{"Poison pill: is the rest<br/>of the farm system legal?"}
+    F -->|no| FX["Blocked, names the offender"]
+    F -->|yes| G{"Roster limits on and<br/>would this overfill?"}
+    G -->|yes| HX["Blocked, shows the limit"]
+    G -->|no| I["Apply the move and<br/>write a Transaction"]
+```
+
+**Eligibility by level**, from `checkMinorLeagueEligibility`. It reads the player's stored MLB profile; a player with no MLB data can't be verified and is rejected.
+
+| Level | Age | Career experience caps | Exemptions |
+| :--- | :--- | :--- | :--- |
+| A | ≤ 22 | no MLB games at all | none |
+| AA | ≤ 24 | ≤ 650 AB; ≤ 250 IP for starters; ≤ 85 appearances for relievers | none |
+| AAA | ≤ 25 | same caps as AA; must belong to an MLB organisation | under-experience threshold (<130 AB or <50 IP), or currently on a real MiLB roster (`src/lib/milb-map.ts`) |
+
+- Anyone on an MLB rehab assignment is ineligible at every minor-league level.
+- Innings like `50.1` are baseball notation (50⅓ innings) and are converted before comparison.
+- A pitcher counts as a starter when GS/appearances ≥ 0.5.
+
+> The AAA under-experience exemption's exact wording (OR vs AND, or position-aware) is pending a commissioner ruling. Update this table when it's decided.
+
+**The poison pill.** `validateTeamFarmSystem` re-checks every active farm player on the team. If anyone is currently illegal (say a prospect aged out over the winter), all minor-league moves are blocked until that player is fixed. The move being made is simulated first, so the move that fixes the violation is allowed through.
+
+**The 60-day IL.** Placing a player on `IL_60` takes a retroactive start date. The route pins it to noon to avoid timezone drift and computes `il60UnlockDate` = start + 60 days. Until then the player can only be dropped.
+
+### Trade lifecycle
+
+The handlers are `src/app/api/trades/{propose,approve,decline}`.
+
+```mermaid
+flowchart TD
+    A["Manager builds a deal<br/>in the trade builder"] --> B{"Trade deadline passed?"}
+    B -->|yes| BX["Rejected"]
+    B -->|no| C["Propose: snapshot names, lock the proposer's<br/>outgoing assets and escrow players,<br/>one approval ticket per team (proposer pre-approved)"]
+    C --> D["Email the other managers"]
+    D --> E{"Each manager responds"}
+    E -->|decline| F["Trade cancelled, locks released"]
+    E -->|counter| G["Original cancelled,<br/>new proposal starts"]
+    E -->|approve| H{"Everyone approved?"}
+    H -->|"not yet"| I["Vote recorded,<br/>their assets locked"] --> E
+    H -->|yes| J["Execute in one DB transaction"]
+    J --> J1["1. apply every escrow move"] --> J2["2. move players and picks"] --> J3["3. release locks, write history"] --> J4{"4. anyone over a roster limit?"}
+    J4 -->|yes| JX["Whole transaction rolls back"]
+    J4 -->|no| K["PROCESSED"] --> L["Email the league,<br/>generate AI media"]
+```
+
+- **Escrow.** If accepting a trade would push a team over a roster limit, the manager must commit to "corresponding moves" (drops, level changes, status changes) as part of their approval. These are stored as JSON on their `TradeApproval` and carried out at execution. The client-side check in `src/lib/trade-utils.ts` decides when to ask for them; the post-execution sweep in `approve` is the real gate.
+- **Locks.** `Player.isTradeLocked` and `DraftPick.isTradeLocked` mark assets in an open trade so the UI won't offer them elsewhere.
+- **All or nothing.** Execution is a single `prisma.$transaction`. If the final roster check fails, nothing moves and no history is written.
+
+### Draft
+
+- The draft year is derived, not set: it is `currentSeason + 1`.
+- There are 5 rounds. After the lottery the commissioner drags the team order, and `pickNumber = (round − 1) × teams + slot`, keyed on each pick's original owner. Picks can be traded like players.
+- `POST /api/draft/make-pick` assigns the player, fills the slot and logs a `DRAFT` transaction. The commissioner can undo a pick.
+- The draft room polls the board every 15s while the draft is open and every 60s while paused.
+- Draft history lives on `DraftPick`; there is no `DRAFTED` player status.
+
+### MLB data
+
+- **Matching.** `scripts/sync-mlb-ids.ts` matches players to MLB ids by name. `scripts/sync-mlb-raw-data.ts` stores each player's full profile in `mlbRawData`.
+- **Refresh.** The commissioner's "Sync Players" (`/api/admin/sync-players`) refreshes everyone in batches of 300 with a 1-second pause between batches. Managers can refresh their own team once every 24 hours (`/api/teams/[teamId]/sync-stats`).
+- **Player search** queries the local database and, optionally, MLB's search across the majors and all minor-league sport ids. MLB-only results are marked `isExternal` and imported on first use (`POST /api/players`).
+- **Retirement.** A player counts as retired if any of these is true:
+  - MLB says so;
+  - their latest transaction is a retirement;
+  - they're inactive and haven't played in two or more years.
+
+  This heuristic is currently copied in three routes.
+- **Top 100 prospect rankings** are scraped from MLB Pipeline's page (`/api/admin/sync-prospects`) into `ProspectRanking`. This breaks whenever MLB changes the page markup.
+
+### AI trade media
+
+When a trade is processed, `approve` triggers `POST /api/ai/generate-trade-media`. That route:
+
+1. emails the whole league a trade announcement;
+2. builds a plain-text summary of the deal;
+3. generates four takes in parallel: a stats analyst, a scout, a shock-jock radio bit and a Seinfeld scene. Each take has its own model fallback.
+
+The results are stored in `Trade.aiAnalysis`. The trade page shows all four takes, and the dashboard shows one at random.
+
+> This feature is being rebuilt. The new version computes the trade's facts in code, gets a structured verdict, writes the personas from that verdict, logs every model run, and is checked against a set of real past trades. Update this section when it lands.
+
+### Commissioner Center
+
+`/admin/commish` covers:
+- league settings
+- announcements, with optional email to the league
+- rich-text documents: constitution, rules, history
+- seasons, champions and standings, with auto-rank by win %
+- draft order and pick generation
+- the Cloudinary media library
+- data sync buttons
+
+Writes require `COMMISH` or `ADMIN`.
+
+---
+
+## Email behaviour
+
+- Templates live in `src/emails/`.
+- On non-production environments, `TEST_EMAIL_OVERRIDE` redirects league-wide sends (trade announcements, proposals, commissioner broadcasts) to one address.
+- **Magic-link login emails ignore the override.** NextAuth sends them straight to the address that asked to sign in.
+
+## Gotchas
+
+These were learned the hard way and are still true.
+
+- **Caching.** A page that reads live DB content needs `export const revalidate = 0`, or a Vercel build can bake in an empty database state.
+- **Shared fetches in lists.** When many components in a list need the same data (e.g. league settings), fetch it once at module level and share the promise. Otherwise you get one request per row.
+- **Route params.** A route that declares dynamic `params` must live in a bracketed folder. Static routes read query params from `request.url` instead.
+- **Prisma includes.** Nested relations come back `undefined` unless explicitly `include`d or `select`ed.
+- **Inputs inherit light text.** Give `<input>` and `<textarea>` an explicit text colour (e.g. `text-slate-900`).
+- **Dropdowns in horizontal scrollers.** The "padding hack" (`pb-48 -mb-48`) gives a dropdown room to render inside an `overflow-x-auto` table.
+- **External images.** Use plain `<img onError>` for MLB headshots, not `next/image`. `next/image` logs server errors for every missing headshot.
+- **Debounce MLB search** inputs (400ms) to avoid rate limits.
+- **The poison pill needs the pending move.** Always pass `pendingMove` to `validateTeamFarmSystem`. Otherwise a currently illegal player blocks the move that would fix them.
+
+---
+
+## Where this is heading
+
+The current weakness is that business rules have no home of their own. They live inside route handlers and are partly duplicated in client components. Roster-limit counting exists in four places, and transaction-type inference in two.
+
+The target is three layers:
+
+```
+pages (server components)  ──►  thin route handlers / server actions  ──►  src/server/  (domain layer)
+                                     auth + input validation only            pure rules + Prisma services
+```
+
+```
+new-ffbl/src/server/
+  auth.ts        requireSession / requireRole / requireTeamManager
+  http.ts        input validation (zod) and one error shape
+  email.ts       one send helper; applies TEST_EMAIL_OVERRIDE once
+  settings.ts    cached league settings, level and round constants
+  mlb/           one MLB client, isRetired()
+  roster/        rules, limits, transaction-type inference (pure) + movePlayer service
+  trades/        schemas, escrow and lock logic (pure), propose/approve/decline engine, AI TradeContext
+  draft/         pick-order math, pick service
+  ai/            model config, run log, trade verdict and personas
+  legacy/        legacy → modern mapping
+```
+
+Principles:
+
+- **Pure functions take plain data and never import Prisma.** They get unit tests, and the client can share them (e.g. the escrow modal and the server use the same limit math).
+- **Service functions take a transaction handle,** so a whole operation runs as one unit.
+- **Route handlers shrink to auth, parse, call, respond.** New UI-driven mutations use server actions that call the same domain functions.
+- **Tests concentrate on the domain layer.** Unit tests cover the rules, limits, transaction types, escrow and draft math. A few database-backed tests cover trade execution, where transaction behaviour is the point. No component or end-to-end tests unless a regression escapes.

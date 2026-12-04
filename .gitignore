@@ -1,0 +1,11 @@
+# Local-only working files.
+# PLAN.md holds in-flight work, including unfixed security findings — never commit it.
+# docs/archive/ holds the superseded 2026-08 audit docs for reference.
+PLAN.md
+docs/archive/
+
+.DS_Store
+
+# Database dumps contain real user data. Never commit.
+*.dump
+ffbl_legacy_backup.sql
