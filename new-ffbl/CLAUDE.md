@@ -24,6 +24,7 @@ ffbl/                  ← git root
 | `../PLAN.md` | **Start here.** The ordered work track, progress, the known-issues list with file:line, decisions and open questions. Update its progress table and session log as work lands |
 | `../docs/ARCHITECTURE.md` | You need to know how something works or where a rule lives. Update it when structure changes, especially as code moves into `src/server/` |
 | `../docs/RUNBOOK.md` | You are setting up, deploying, or migrating data |
+| `../docs/DESIGN.md` | You are touching any UI. Build to its tokens and shared components, use semantic colour tokens, and never rely on colour alone (the owner is red-green colourblind) |
 
 `PLAN.md` holds unfixed security findings. Never commit it or copy its contents into tracked files.
 

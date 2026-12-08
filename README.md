@@ -33,4 +33,5 @@ Full setup, deploy and migration steps are in [docs/RUNBOOK.md](docs/RUNBOOK.md)
 | :--- | :--- |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the system fits together: request flow, the two-era data model, roster rules, trade lifecycle, draft, AI |
 | [docs/RUNBOOK.md](docs/RUNBOOK.md) | Local setup, environment variables, migrations from the legacy database, releasing, cutover |
+| [docs/DESIGN.md](docs/DESIGN.md) | The UI standard: principles, tokens, shared components, findings by screen, rollout |
 | [new-ffbl/CLAUDE.md](new-ffbl/CLAUDE.md) | Working notes for AI coding assistants |
