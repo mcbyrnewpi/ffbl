@@ -26,17 +26,15 @@ export default function DraggableAsset({
   }, []);
 
   // If this is the overlay, we append a suffix so dnd-kit doesn't get confused by duplicate IDs
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: isOverlay ? `${asset.id}-overlay` : asset.id,
     data: asset, 
     disabled: !isDesktop, 
   });
 
-  // Only apply the raw CSS transform to the original item, the DragOverlay handles its own positioning
-  const style = transform && !isOverlay ? {
-    transform: `translate3d(${transform.x}px, ${transform.y}px, 0)`,
-    zIndex: 50, 
-  } : undefined;
+  // The DragOverlay copy follows the cursor. The original stays in place as a faded ghost,
+  // so it deliberately ignores useDraggable's transform: moving it inside the list's
+  // overflow-y-auto container made the list scroll sideways during a drag.
 
   // Visual states
   const baseClasses = "bg-white rounded-md border border-slate-200 p-2 flex items-center justify-between transition-all duration-200";
@@ -47,7 +45,7 @@ export default function DraggableAsset({
   if (asset.type === 'PICK') {
     return (
       <div 
-        ref={setNodeRef} {...listeners} {...attributes} style={style}
+        ref={setNodeRef} {...listeners} {...attributes}
         className={`${baseClasses} ${ghostClasses} ${overlayClasses}`}
       >
         <div className="flex items-center gap-2 overflow-hidden pr-1">
@@ -100,7 +98,7 @@ export default function DraggableAsset({
 
   return (
     <div 
-      ref={setNodeRef} {...listeners} {...attributes} style={style}
+      ref={setNodeRef} {...listeners} {...attributes}
       className={`${baseClasses} ${ghostClasses} ${overlayClasses}`}
     >
       <div className="flex items-center gap-2 overflow-hidden pr-1">

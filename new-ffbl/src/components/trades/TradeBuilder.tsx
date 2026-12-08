@@ -2,7 +2,19 @@
 "use client";
 
 import { useState, useEffect } from 'react';
-import { DndContext, closestCenter, DragEndEvent, DragStartEvent, DragOverlay } from '@dnd-kit/core';
+import {
+  DndContext,
+  DragEndEvent,
+  DragStartEvent,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  pointerWithin,
+  rectIntersection,
+  useSensor,
+  useSensors,
+  type CollisionDetection,
+} from '@dnd-kit/core';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import TradeDropzone from './TradeDropzone';
@@ -31,8 +43,22 @@ interface Props {
   partnerTeamId?: string; 
 }
 
+// The drop target is the zone under the pointer. closestCenter picked the zone whose
+// centre was nearest, so a tall roster list lost to a trade block on the right.
+// rectIntersection is the fallback for when the pointer is in the gap between zones.
+const pointerFirstCollision: CollisionDetection = (args) => {
+  const underPointer = pointerWithin(args);
+  return underPointer.length > 0 ? underPointer : rectIntersection(args);
+};
+
 export default function TradeBuilder({ initialTeams, initialPlayers, initialPicks, initialCounterTrade, addPlayerId, addPickId, partnerTeamId }: Props) {
   const router = useRouter();
+  // A drag only starts after 5px of movement, so a plain click doesn't count as a
+  // zero-distance drag. Keep KeyboardSensor, because passing `sensors` replaces the defaults.
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor)
+  );
   const { data: session } = useSession();
   const [isMounted, setIsMounted] = useState(false);
   
@@ -354,8 +380,9 @@ export default function TradeBuilder({ initialTeams, initialPlayers, initialPick
   }
 
   return (
-    <DndContext 
-      collisionDetection={closestCenter} 
+    <DndContext
+      sensors={sensors}
+      collisionDetection={pointerFirstCollision}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
       onDragCancel={handleDragCancel}
