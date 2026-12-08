@@ -9,15 +9,21 @@ How to run, deploy and migrate FFBL. For how the system works, see [ARCHITECTURE
 - **`npm run db:reset-and-migrate` destroys whatever database it points at.** It runs `pg_restore --clean` and then `prisma db push --accept-data-loss` against the loaded `DATABASE_URL`. Use it only to build a fresh environment, never against a live one. Read the URL twice before running it against anything that isn't localhost.
 - **Vercel's Root Directory is `new-ffbl`.** If the app directory is ever renamed or moved, change that setting in the same commit.
 - **npm scripts run from `new-ffbl/`.** `factory-reset.ts` reads `latest.dump` from the directory you run it in.
-- **Environments:**
+- **Environments** (decided 2026-12-04: local + staging + production):
 
-  | Environment | What runs it |
-  | :--- | :--- |
-  | Local | `npm run dev` against local Postgres |
-  | Preview | Vercel branch deploys from `feature/nextjs-rebuild` |
-  | Production | Vercel production from `main`, once `main` exists |
+  | | Local | Staging | Production |
+  | :--- | :--- | :--- | :--- |
+  | Runs from | `npm run dev` | Vercel **Preview** (every non-`main` push) | Vercel **Production** (`main`) |
+  | Database | local Postgres | Neon `staging` branch (child of production) | Neon `production` branch |
+  | `NEXTAUTH_URL` / `NEXT_PUBLIC_APP_URL` | `http://localhost:3000` | stable preview branch URL | real domain |
+  | `NEXTAUTH_SECRET` | its own | its own | its own |
+  | Email | `TEST_EMAIL_OVERRIDE` → you | `TEST_EMAIL_OVERRIDE` → you | real recipients |
+  | Google Analytics | off | off | on |
+  | Sign-in | Dev Simulator | magic link / Google | magic link / Google |
 
-  Each environment gets its own `DATABASE_URL`.
+  Flow: branch → preview on staging → merge to `main` → production.
+  Refresh staging with real data via Neon → `staging` → **Reset from parent**
+  (this discards anything written on staging).
 - **Shared environments get their own database. Preview and Production must not share a `DATABASE_URL`.**
 
 ---
@@ -178,8 +184,8 @@ On production, also confirm that `TEST_EMAIL_OVERRIDE` is unset (test 9 reaches 
 ## Setting up production (one time)
 
 1. Create a `main` branch and push it. Set it as the default branch on GitHub, and as the **Production Branch** in Vercel → Settings → Git.
-2. **Neon:** keep the existing branch as production, with point-in-time restore enabled, and note the retention window. Create a `staging` child branch for Preview. Use **Reset from parent** to refresh staging later.
-3. Set the Production-scoped variables: production `DATABASE_URL`, a fresh `NEXTAUTH_SECRET`, `NEXTAUTH_URL` and `NEXT_PUBLIC_APP_URL` set to the real domain, and a verified sending domain in `EMAIL_FROM`. **Leave out `TEST_EMAIL_OVERRIDE`.**
+2. **Neon:** the `production` branch is production, and the `staging` child branch already serves Preview. Use **Reset from parent** to refresh staging when it needs current data. On the free plan point-in-time restore covers only 6 hours, so take a `pg_dump` before any risky change.
+3. **Production-scoped variables.** `DATABASE_URL` (the `production` pooled string), `NEXTAUTH_SECRET` and the GA ID already exist. Add `NEXTAUTH_URL` and `NEXT_PUBLIC_APP_URL` set to the real domain, with no trailing slash. Re-save the Google and Cloudinary secrets as Sensitive. `EMAIL_FROM` already uses the verified sending domain. **Keep `TEST_EMAIL_OVERRIDE` scoped to pre-production only.**
 4. Attach the domain in Vercel → Domains, and add `https://<domain>/api/auth/callback/google` to Google OAuth.
 5. Check the plan's function duration limit. `admin/sync-players` asks for 300s. If the plan caps it lower, run `npm run db:sync-mlb` from a laptop instead.
 

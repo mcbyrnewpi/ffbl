@@ -39,5 +39,13 @@ ffbl/                  ← git root
 ## Conventions
 
 - **Schema changes:** `npx prisma db push && npx prisma generate`. This project doesn't use `prisma migrate`.
-- **Before pushing:** `npm run lint && npm run build`. It's the same build Vercel runs.
+- **Before pushing:** run `npm run build`, the same build Vercel runs. `next build` doesn't lint in Next 16, so run lint separately.
+- **Lint is a ratchet, not a gate.** The baseline on 2026-12-08 was 374 errors and 81 warnings (after `eslint-config-next` 16.5.1), mostly `no-explicit-any`. Files you add or change must lint clean (`npx eslint <files>`), and the total should only go down. Don't bulk-fix unrelated files in a feature change.
+- **Dependency upgrades:** don't trust `npm audit fix` on its own, because it bumps one package and leaves its siblings behind. Upgrade package families together: `prisma` + `@prisma/client` + `@prisma/adapter-pg`; all `@tiptap/*`; `next` + `eslint-config-next` (both exact pins). After an upgrade, check that each family's installed versions match, then run the build.
+- **Commit messages:**
+  - Subject: a Conventional Commits prefix (`feat:`, `fix:`, `chore(deps):`, `docs:`, `refactor:`), imperative mood, 72 characters or fewer.
+  - Body: explain *why*, not *what*. Cover the reason, the approach chosen over the obvious one, surprises and workarounds, and how it was verified. Scale the body to how surprising the change is: none for obvious changes, fuller for security fixes, dependency upgrades, migrations and workarounds. Wrap at about 72 characters.
+  - One logical change per commit.
+  - No `Co-Authored-By` lines.
+  - Show the user the files and messages and get explicit approval before committing or pushing.
 - **GitHub identity:** this is a personal project on a machine that also has a work GitHub account. Commits use the repo-local git identity, and pushes go through the `github-personal` SSH alias (`origin`), which authenticates as `mcbyrnewpi`. The `gh` CLI has its own login: before any `gh` command (PRs, issues, repo settings), check that `gh auth status` shows `mcbyrnewpi` as the active account, and switch with `gh auth switch` if it doesn't.
