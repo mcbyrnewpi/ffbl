@@ -66,3 +66,12 @@ h1, h2, h3, h4, h5, h6 {
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background-color: #94a3b8; /* Tailwind slate-400 */
 }
+/* Clickable controls show the hand cursor. Tailwind v4's preflight dropped
+   `cursor: pointer` from buttons (v3 had it). Draggables set cursor-grab and
+   disabled controls set cursor-not-allowed explicitly, which overrides this. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}

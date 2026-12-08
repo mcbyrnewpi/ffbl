@@ -195,7 +195,7 @@ Ordered by priority: how much a screen is used, multiplied by how much it hurts 
 
 | When | What |
 | :--- | :--- |
-| Any time (small, low risk) | Load the font. Replace `text-[7–9px]` with `text-xs`. Make the "Live" badge honest. Make rows and cards clickable. Default to List on mobile. Make tabs scroll |
+| Any time (small, low risk) | ✅ Hand cursor on buttons (Tailwind v4 dropped it; restored with a base rule in `globals.css`). Load the font. Replace `text-[7–9px]` with `text-xs`. Make the "Live" badge honest. Make rows and cards clickable. Default to List on mobile. Make tabs scroll |
 | **Design foundation step (after step 6)** | Build the tokens and the `src/components/ui/` primitives above. Migrate `PageHeader` everywhere. Replace `alert()`/`confirm()` with toasts and dialogs |
 | With each work step | Any screen a step touches moves to the standard. For example, the trade builder pass includes RH19 and this section |
 | Before cutover | Polish pass on the dashboard, franchise page, trade builder and draft room, on desktop and mobile |
