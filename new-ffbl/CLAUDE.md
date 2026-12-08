@@ -40,7 +40,7 @@ ffbl/                  ← git root
 
 - **Schema changes:** `npx prisma db push && npx prisma generate`. This project doesn't use `prisma migrate`.
 - **Before pushing:** run `npm run build`, the same build Vercel runs. `next build` doesn't lint in Next 16, so run lint separately.
-- **Lint is a ratchet, not a gate.** The baseline on 2026-12-08 was 374 errors and 81 warnings (after `eslint-config-next` 16.5.1), mostly `no-explicit-any`. Files you add or change must lint clean (`npx eslint <files>`), and the total should only go down. Don't bulk-fix unrelated files in a feature change.
+- **Lint is a ratchet, not a gate.** The baseline on 2026-12-08 was 374 errors and 81 warnings (after `eslint-config-next` 16.5.1), mostly `no-explicit-any`. A change must not add lint errors or warnings: compare `npx eslint <file>` on the changed files before and after. New files must lint clean. Fix existing errors only in code you're already rewriting, and don't bulk-fix unrelated code in a feature change. The total should only go down.
 - **Dependency upgrades:** don't trust `npm audit fix` on its own, because it bumps one package and leaves its siblings behind. Upgrade package families together: `prisma` + `@prisma/client` + `@prisma/adapter-pg`; all `@tiptap/*`; `next` + `eslint-config-next` (both exact pins). After an upgrade, check that each family's installed versions match, then run the build.
 - **Commit messages:**
   - Subject: a Conventional Commits prefix (`feat:`, `fix:`, `chore(deps):`, `docs:`, `refactor:`), imperative mood, 72 characters or fewer.
