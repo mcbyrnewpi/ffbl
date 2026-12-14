@@ -5,7 +5,7 @@ import { Shield, User, Settings, Quote } from 'lucide-react';
 import Link from 'next/link';
 import TeamTabs from '@/components/teams/TeamTabs';
 import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { authOptions } from '@/server/auth-options';
 import SyncStatsButton from '@/components/teams/SyncStatsButton';
 
 export default async function TeamLayout({ children, params }: { children: React.ReactNode, params: Promise<{ teamId: string }> }) {

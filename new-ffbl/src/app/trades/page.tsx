@@ -1,6 +1,6 @@
 // src/app/trades/page.tsx
 import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { authOptions } from '@/server/auth-options';
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import TradeActionButtons from '@/components/trades/TradeActionButtons';

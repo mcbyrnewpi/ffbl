@@ -2,7 +2,7 @@
 import { prisma } from '@/lib/prisma';
 import GlobalRosterContainer from '@/components/teams/GlobalRosterContainer';
 import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { authOptions } from '@/server/auth-options';
 
 export default async function TeamPage({ params }: { params: Promise<{ teamId: string }> }) {
   const { teamId } = await params;

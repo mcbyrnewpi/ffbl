@@ -2,7 +2,7 @@
 import { prisma } from '@/lib/prisma';
 import FarmSystem from '@/components/teams/FarmSystem';
 import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { authOptions } from '@/server/auth-options';
 import { checkMinorLeagueEligibility } from '@/lib/roster-rules';
 
 export default async function MinorsPage(props: { params: Promise<{ teamId: string }> }) {

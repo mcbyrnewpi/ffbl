@@ -2,7 +2,7 @@
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { authOptions } from '@/server/auth-options';
 import PageContainer from '@/components/layout/PageContainer';
 import PageHeader from '@/components/layout/PageHeader';
 import StandingsWidget from '@/components/dashboard/StandingsWidget';

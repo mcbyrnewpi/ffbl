@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 // 🌟 NEW: Import your authOptions so the backend can read the session token!
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { authOptions } from '@/server/auth-options';
 
 // 🌟 CRITICAL: Allows this specific route to run for up to 5 minutes to avoid Vercel timeouts
 export const maxDuration = 300; 
