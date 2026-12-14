@@ -186,6 +186,9 @@ Ordered by priority: how much a screen is used, multiplied by how much it hurts 
 
 - The tab overflow is RH1. The Data Sync card names and order are RH2. The settings and draft state are split (RH3). Standings ranking by drag is RH12. The draft order lock is RH15.
 - The forms are fine. Move them onto the shared `Button`, `Card` and field components.
+- **Draft order (2026-12-14, owner feedback):**
+  - The **year dropdown** makes it too easy to edit the wrong draft. Default to the upcoming draft (`currentSeason + 1`, from the step 5b phase) and show it as a fixed label. Reaching another year should be a deliberate, separate action, if it's needed at all.
+  - The owner dislikes the **"lock in" wording**. Use plainer language such as "Save draft order", and say what it does ("sets pick numbers for all 5 rounds"). Saving works correctly.
 
 ### 9. Baseball card modal
 
@@ -198,6 +201,16 @@ Ordered by priority: how much a screen is used, multiplied by how much it hurts 
 ### 10. History (`/history`)
 
 - In good shape. It only needs to adopt the shared `Tabs` and `PageHeader`.
+
+### 11. Team settings / edit (`/teams/[id]/edit`)
+
+- **The owner doesn't like the look and feel** of the settings screen, especially the front office (managers and co-managers) section (2026-12-14). Redesign it in 6b.
+- Primary status is now a transfer, not a toggle (step 2). The UI still offers "Revoke Primary", which the API refuses, so replace it with "Make primary" on co-managers only.
+- Failures show fixed text in a browser `alert()` ("Failed to update primary manager."). Show the API's `error` message inline instead, since routes now return a specific reason.
+
+### 12. 404 page
+
+- Signed-out visitors and non-involved managers now get a 404 for pending trades (step 2). It's the bare Next default: give it the shared `EmptyState` and a way back.
 
 
 ---
