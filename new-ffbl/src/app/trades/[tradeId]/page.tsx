@@ -1,8 +1,8 @@
 // src/app/trades/[tradeId]/page.tsx
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
-import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { notFound } from 'next/navigation';
+import { canViewTrade, getViewer } from '@/server/auth';
 import TradeSummary from '@/components/trades/TradeSummary';
 import { UIAsset } from '@/components/trades/TradeBuilder';
 import TradeActionButtons from '@/components/trades/TradeActionButtons';
@@ -12,9 +12,9 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
   const resolvedParams = await params;
   const { tradeId } = resolvedParams;
 
-  const session = await getServerSession(authOptions);
-  const myTeamId = (session?.user as any)?.teamId;
-  const userId = (session?.user as any)?.id; 
+  const viewer = await getViewer();
+  const myTeamId = viewer?.teamId ?? undefined;
+  const userId = viewer?.id;
 
   const trade = await prisma.trade.findUnique({
     where: { id: tradeId },
@@ -26,7 +26,9 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
     }
   });
 
-  if (!trade) return <div className="p-8">Trade not found.</div>;
+  // Pending and cancelled trades are visible only to the teams involved and the
+  // commissioner. Everyone else gets a 404, which doesn't confirm the trade exists.
+  if (!trade || !canViewTrade(viewer, trade)) notFound();
 
   const isInitiator = trade.initiatingTeamId === myTeamId;
   
@@ -94,11 +96,11 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
           involvedTeamIds={involvedTeamIds}
           teamDictionary={teamDictionary}
           title={customTitle}
-          actionButtons={
+          actionButtons={viewer && (
             <TradeActionButtons 
               tradeId={trade.id} 
-              userId={userId}
-              teamId={myTeamId}
+              userId={viewer.id}
+              teamId={viewer.teamId ?? ''}
               tradeAssets={trade.assets as any}
               settings={settings}
               isInitiator={isInitiator}
@@ -107,7 +109,7 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
               hasApproved={hasApproved} 
               pendingApprovalsCount={pendingApprovalsCount} 
             />
-          }
+          )}
         />
 
       </div>

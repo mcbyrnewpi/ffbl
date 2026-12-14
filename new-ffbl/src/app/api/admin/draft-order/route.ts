@@ -1,62 +1,43 @@
 // src/app/api/admin/draft-order/route.ts
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { requireCommish } from '@/server/auth';
+import { badRequest, parseBody, route } from '@/server/http';
 
-export async function PATCH(req: Request) {
-  const session = await getServerSession(authOptions);
-  const user = session?.user as any;
+const DraftOrderBody = z.object({
+  year: z.coerce.number().int().min(2000).max(2100),
+  orderedTeamIds: z.array(z.string().min(1)).min(1).max(64),
+});
 
-  if (user?.role !== 'ADMIN' && user?.role !== 'COMMISH') {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+export const PATCH = route(async (req: Request) => {
+  await requireCommish();
+  const { year, orderedTeamIds } = await parseBody(req, DraftOrderBody);
+
+  // The order must name every team exactly once, or pick numbers collide (PLAN API8).
+  const teams = await prisma.team.findMany({ select: { id: true } });
+  const allTeamIds = new Set(teams.map((t) => t.id));
+  const submitted = new Set(orderedTeamIds);
+  const coversEveryTeam =
+    submitted.size === orderedTeamIds.length &&
+    submitted.size === allTeamIds.size &&
+    orderedTeamIds.every((id) => allTeamIds.has(id));
+  if (!coversEveryTeam) {
+    throw badRequest(`The draft order must list all ${allTeamIds.size} teams exactly once.`);
   }
 
-  try {
-    const { year, orderedTeamIds } = await req.json();
+  // The order is linear: the original owner's slot sets the pick number in every
+  // round, whoever owns the pick now. With 16 teams, 3rd overall picks 3, 19, 35, ...
+  const totalTeams = orderedTeamIds.length;
+  const updates = orderedTeamIds.flatMap((originalOwnerId, i) =>
+    [1, 2, 3, 4, 5].map((round) =>
+      prisma.draftPick.updateMany({
+        where: { year, round, originalOwnerId },
+        data: { pickNumber: (round - 1) * totalTeams + (i + 1) },
+      })
+    )
+  );
 
-    if (!year || !orderedTeamIds || !Array.isArray(orderedTeamIds)) {
-      return NextResponse.json({ error: 'Missing required data.' }, { status: 400 });
-    }
-
-    const updates = [];
-    const totalTeams = orderedTeamIds.length;
-
-    // The Draft order is linear. We loop through the exact order provided by the drag-and-drop UI.
-    // The originalOwnerId dictates the draft slot, regardless of who currently owns the pick.
-    for (let i = 0; i < totalTeams; i++) {
-      const originalOwnerId = orderedTeamIds[i];
-      const pickRank = i + 1; // 1st overall, 2nd overall, etc.
-
-      // Process all 5 rounds for this franchise's slot
-      for (let round = 1; round <= 5; round++) {
-         // Math: For a 16 team league, if a team is 3rd overall:
-         // Round 1: (0 * 16) + 3 = Pick 3
-         // Round 2: (1 * 16) + 3 = Pick 19
-         // Round 3: (2 * 16) + 3 = Pick 35
-         const pickNumber = ((round - 1) * totalTeams) + pickRank;
-
-         updates.push(
-           prisma.draftPick.updateMany({
-             where: {
-               year: parseInt(year),
-               round: round,
-               originalOwnerId: originalOwnerId
-             },
-             data: {
-               pickNumber: pickNumber
-             }
-           })
-         );
-      }
-    }
-
-    // Fire all 80 updates (16 teams * 5 rounds) safely in a single transaction
-    await prisma.$transaction(updates);
-
-    return NextResponse.json({ message: "Draft order locked in successfully." });
-  } catch (error: any) {
-    console.error("Draft Order Update Error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-}
+  await prisma.$transaction(updates);
+  return NextResponse.json({ message: 'Draft order locked in successfully.' });
+});
