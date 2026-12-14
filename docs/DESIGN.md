@@ -116,6 +116,7 @@ Ordered by priority: how much a screen is used, multiplied by how much it hurts 
 
 ### 2. Dashboard (`/`)
 
+- **Fans (step 6c) change the dashboard's shape:** design **one personalised dashboard**. Managers see their own team first, then followed teams; fans see followed teams; signed-out visitors see the league overview. Build it once, after 6c's `TeamFollow` exists.
 - **It doesn't answer "what needs my attention?"** There are no pending trades, no "my team" summary and no key dates (step 5b phases). The right column and the bottom half of the page are mostly empty.
 - **Standings:** RH13 (rank column, Yahoo-style layout), plus:
   - The **"Live" badge is untrue** in the offseason.
@@ -153,6 +154,15 @@ Ordered by priority: how much a screen is used, multiplied by how much it hurts 
 - "HOLD YOUR HORSES" is fun copy. Keep the voice, but use the standard `EmptyState` and type scale.
 - The Start and Pause controls belong in the step 5b league status panel as well.
 
+**Revamp direction (2026-12-14): make it feel like a real draft.** The fixes above are the floor; the goal is a live draft experience:
+
+- **Live updates:** picks appear for everyone within a second or two, not on a 15 s poll.
+- **Pick clock:** a visible countdown for the team on the clock, driven by a server-side deadline so every screen agrees.
+- **Queue / watchlist:** each manager ranks the players they want; the queue drops players as they're taken.
+- **"You're on the clock" notification:** in-app plus email (and possibly browser push), including "you're up next".
+- **Mobile view:** a layout built for phones, not the desktop grid shrunk down: on-the-clock card, my queue, recent picks, then the full board.
+- **Full visualisation:** the board as the centrepiece. Pick-by-pick reveal, team logos, "via Team X" for traded picks, the selected player's card, a ticker of recent picks.
+
 ### 5. League Wire (`/transactions`)
 
 - **Every row has a full-colour border**, so the page is loud and nothing stands out. Use a coloured icon or badge plus a neutral row (`ListRow`).
@@ -188,6 +198,28 @@ Ordered by priority: how much a screen is used, multiplied by how much it hurts 
 ### 10. History (`/history`)
 
 - In good shape. It only needs to adopt the shared `Tabs` and `PageHeader`.
+
+
+---
+
+## Naming and voice (to decide later)
+
+Not actionable yet: decide these together, then apply them in the 6b pass. Each row is the same concept under different names, as seen on 2026-12-08.
+
+| Concept | Names in use | Where |
+| :--- | :--- | :--- |
+| A league member's club | **Franchises** (nav), **teams** (URL `/teams`), "Team Roster", "FRANCHISE" (standings column) | Nav, URLs, trade builder, dashboard |
+| Trades | **Trade Center** (nav), **The War Room** (builder title), "Propose Trade" | `/trades`, `/trades/build` |
+| Transaction history | **Transactions** (nav), **League Wire** (page title), "Recent Transactions" (widgets) | `/transactions`, dashboard, `/trades` |
+| League history | **League Info** (nav), **League Archives** (page title), URL `/history` | `/history` |
+| Players | **Player Search** (nav), **Player Database** (page title) | `/players` |
+| Champions | **Hall of Champions** (history tab) vs **Hall of Fame** (team tab), which are different things with confusingly similar names | `/history`, `/teams/[id]` |
+| MLB roster | "Active Roster" (tab), "Major League Roster", "MLB ACTIVE ROSTER" | Franchise page |
+| Minor leagues | "Farm System" (tab), "Minor League Rosters", "Minors" (stat pill) | Franchise page |
+| Commissioner | "Commish Center", "Commissioner", "The Commish" | Nav, draft page, Geckos manager name |
+| Signing in | "Log in" vs "Sign in" (RH17) | Magic-link email, sign-in page |
+
+Suggested approach: one name per concept; the nav label matches the page title; the URL matches too where that's cheap. Keep the playful voice where it's deliberate ("The War Room", "League Wire", "Hold your horses"), but use it in subtitles or as flavour, not as a second name for the same thing.
 
 ---
 
