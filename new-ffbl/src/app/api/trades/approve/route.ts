@@ -1,16 +1,19 @@
 // src/app/api/trades/approve/route.ts
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { requireSession } from '@/server/auth';
+import { badRequest, conflict, forbidden, notFound, route } from '@/server/http';
 
-export async function POST(request: Request) {
-  try {
+// The approver is the signed-in user, never an id from the request body (PLAN S1).
+// Only a team's primary manager approves (decided 2026-12-18).
+export const POST = route(async (request: Request) => {
+    const viewer = await requireSession();
     const body = await request.json();
     // Escrow moves will look like: { drops: ["playerId1"], levelChanges: [...], statusChanges: [...] }
-    const { tradeId, userId, correspondingMoves } = body;
+    const { tradeId, correspondingMoves } = body;
 
-    if (!tradeId || !userId) {
-      return NextResponse.json({ error: "Missing tradeId or userId" }, { status: 400 });
-    }
+    if (!tradeId) throw badRequest('Missing tradeId.');
+    if (!viewer.isPrimaryManager) throw forbidden("Only a team's primary manager can approve trades.");
 
     // --- TRADE DEADLINE CHECK ---
     const settings = await prisma.leagueSettings.findUnique({
@@ -18,10 +21,7 @@ export async function POST(request: Request) {
     });
 
     if (settings?.tradeDeadline && new Date() > settings.tradeDeadline) {
-      return NextResponse.json(
-        { error: "The FFBL trade deadline has passed. Pending trades can no longer be approved." },
-        { status: 403 }
-      );
+      throw forbidden("The FFBL trade deadline has passed. Pending trades can no longer be approved.");
     }
     // ------------------------------------
 
@@ -35,16 +35,16 @@ export async function POST(request: Request) {
         },
       });
 
-      if (!trade) throw new Error("Trade not found");
-      if (trade.status !== 'PENDING') throw new Error(`Trade is already ${trade.status}`);
+      if (!trade) throw notFound("Trade not found.");
+      if (trade.status !== 'PENDING') throw conflict(`Trade is already ${trade.status}.`);
 
       // 2. Validate User & Ticket
-      const userApproval = trade.approvals.find(a => a.userId === userId);
-      if (!userApproval) throw new Error("User is not authorized to approve this trade");
-      if (userApproval.status === 'APPROVED') throw new Error("User has already approved this trade");
+      const userApproval = trade.approvals.find(a => a.userId === viewer.id);
+      if (!userApproval) throw forbidden("You are not an approver on this trade.");
+      if (userApproval.status === 'APPROVED') throw conflict("You have already approved this trade.");
 
       const approvingUser = userApproval.user;
-      if (!approvingUser.teamId) throw new Error("User team not found");
+      if (!approvingUser.teamId) throw forbidden("You are not assigned to a team.");
 
       // 3. The Escrow & Progressive Lock
       await tx.tradeApproval.update({
@@ -264,13 +264,13 @@ export async function POST(request: Request) {
           const ilCount = await tx.player.count({ where: { teamId, status: 'IL' } });
           const naCount = await tx.player.count({ where: { teamId, status: 'NA' } });
 
-          if (mlbCount > txSettings.mlbLimit) throw new Error(`Team ${teamId} exceeds the MLB limit (${mlbCount}/${txSettings.mlbLimit}).`);
-          if (aaaCount > txSettings.aaaLimit) throw new Error(`Team ${teamId} exceeds the AAA limit (${aaaCount}/${txSettings.aaaLimit}).`);
-          if (aaCount > txSettings.aaLimit) throw new Error(`Team ${teamId} exceeds the AA limit (${aaCount}/${txSettings.aaLimit}).`);
-          if (aCount > txSettings.aLimit) throw new Error(`Team ${teamId} exceeds the A limit (${aCount}/${txSettings.aLimit}).`);
+          if (mlbCount > txSettings.mlbLimit) throw conflict(`Team ${teamId} exceeds the MLB limit (${mlbCount}/${txSettings.mlbLimit}).`);
+          if (aaaCount > txSettings.aaaLimit) throw conflict(`Team ${teamId} exceeds the AAA limit (${aaaCount}/${txSettings.aaaLimit}).`);
+          if (aaCount > txSettings.aaLimit) throw conflict(`Team ${teamId} exceeds the AA limit (${aaCount}/${txSettings.aaLimit}).`);
+          if (aCount > txSettings.aLimit) throw conflict(`Team ${teamId} exceeds the A limit (${aCount}/${txSettings.aLimit}).`);
           
-          if (ilCount > txSettings.ilLimit) throw new Error(`Team ${teamId} exceeds the IL limit (${ilCount}/${txSettings.ilLimit}).`);
-          if (naCount > txSettings.naLimit) throw new Error(`Team ${teamId} exceeds the NA limit (${naCount}/${txSettings.naLimit}).`);
+          if (ilCount > txSettings.ilLimit) throw conflict(`Team ${teamId} exceeds the IL limit (${ilCount}/${txSettings.ilLimit}).`);
+          if (naCount > txSettings.naLimit) throw conflict(`Team ${teamId} exceeds the NA limit (${naCount}/${txSettings.naLimit}).`);
         }
       }
 
@@ -290,12 +290,4 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json(result, { status: 200 });
-
-  } catch (error: any) {
-    console.error("Trade Execution Error:", error);
-    return NextResponse.json(
-      { error: error.message || "Failed to execute trade." },
-      { status: 500 }
-    );
-  }
-}
+});

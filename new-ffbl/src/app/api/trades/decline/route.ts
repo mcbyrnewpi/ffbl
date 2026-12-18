@@ -1,15 +1,20 @@
-// src/app/api/trades/decline.ts
+// src/app/api/trades/decline/route.ts
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ApprovalStatus, TradeStatus } from '@prisma/client';
+import { requireSession } from '@/server/auth';
+import { badRequest, conflict, forbidden, notFound, route } from '@/server/http';
 
-export async function POST(request: Request) {
-  try {
+// Declining (a receiving team) or withdrawing (the proposer) is done by the signed-in
+// user, never an id from the request body (PLAN S1). Primary managers only (2026-12-18).
+export const POST = route(async (request: Request) => {
+    const viewer = await requireSession();
     const body = await request.json();
-    const { tradeId, userId } = body;
+    const { tradeId } = body;
 
-    if (!tradeId || !userId) {
-      return NextResponse.json({ error: "Missing tradeId or userId" }, { status: 400 });
+    if (!tradeId) throw badRequest('Missing tradeId.');
+    if (!viewer.isPrimaryManager || !viewer.teamId) {
+      throw forbidden("Only a team's primary manager can decline or withdraw trades.");
     }
 
     const result = await prisma.$transaction(async (tx) => {
@@ -22,18 +27,15 @@ export async function POST(request: Request) {
         },
       });
 
-      if (!trade) throw new Error("Trade not found");
-      if (trade.status !== 'PENDING') throw new Error(`Trade is already ${trade.status}`);
+      if (!trade) throw notFound("Trade not found.");
+      if (trade.status !== 'PENDING') throw conflict(`Trade is already ${trade.status}.`);
 
       // 2. Identify who is clicking the button
-      const userTeam = await tx.user.findUnique({ where: { id: userId }, select: { teamId: true } });
-      if (!userTeam || !userTeam.teamId) throw new Error("User team not found");
-
-      const isProposer = trade.initiatingTeamId === userTeam.teamId;
-      const userApproval = trade.approvals.find(a => a.userId === userId);
+      const isProposer = trade.initiatingTeamId === viewer.teamId;
+      const userApproval = trade.approvals.find(a => a.userId === viewer.id);
 
       if (!isProposer && !userApproval) {
-        throw new Error("User is not authorized to interact with this trade.");
+        throw forbidden("You are not part of this trade.");
       }
 
       // 3. If a receiver is rejecting it, log their specific ticket as cancelled
@@ -88,12 +90,4 @@ export async function POST(request: Request) {
     });
 
     return NextResponse.json(result, { status: 200 });
-
-  } catch (error: any) {
-    console.error("Trade Decline Error:", error);
-    return NextResponse.json(
-      { error: error.message || "Failed to decline trade." },
-      { status: 500 }
-    );
-  }
-}
+});

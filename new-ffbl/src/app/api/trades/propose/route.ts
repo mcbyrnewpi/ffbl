@@ -4,22 +4,28 @@ import { prisma } from '@/lib/prisma';
 import { ApprovalStatus, TradeStatus } from '@prisma/client';
 import { Resend } from 'resend';
 import { TradeProposedEmail } from '@/emails/TradeProposedEmail';
+import { requireTeamManager } from '@/server/auth';
+import { badRequest, conflict, forbidden, route } from '@/server/http';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
-export async function POST(request: Request) {
-  try {
+// Proposing counts as the proposing team's approval, so only its primary manager can
+// propose (PLAN S1, decided 2026-12-18). The team comes from the body but must be the
+// signed-in user's own.
+export const POST = route(async (request: Request) => {
     const body = await request.json();
     // Destructure correspondingMoves
     const { initiatingTeamId, expiresInDays, assets, correspondingMoves, counteringTradeId } = body;
 
     // 1. Basic Payload Validation
-    if (!initiatingTeamId || !assets || assets.length === 0) {
-      return NextResponse.json(
-        { error: "Invalid payload: Must include an initiating team and at least one asset." },
-        { status: 400 }
-      );
+    if (!initiatingTeamId || !Array.isArray(assets) || assets.length === 0) {
+      throw badRequest("Invalid payload: Must include an initiating team and at least one asset.");
     }
+
+    await requireTeamManager(initiatingTeamId, { primary: true });
+
+    const isParty = (assets as { fromTeamId?: unknown; toTeamId?: unknown }[]).some((a) => a.fromTeamId === initiatingTeamId || a.toTeamId === initiatingTeamId);
+    if (!isParty) throw badRequest("The proposing team must be part of the trade.");
 
     // --- TRADE DEADLINE CHECK ---
     const settings = await prisma.leagueSettings.findUnique({
@@ -27,10 +33,7 @@ export async function POST(request: Request) {
     });
 
     if (settings?.tradeDeadline && new Date() > settings.tradeDeadline) {
-      return NextResponse.json(
-        { error: "The FFBL trade deadline has passed. No new trades can be proposed at this time." },
-        { status: 403 }
-      );
+      throw forbidden("The FFBL trade deadline has passed. No new trades can be proposed at this time.");
     }
     // ------------------------------------
 
@@ -58,6 +61,19 @@ export async function POST(request: Request) {
       
       // --- Handle Counter Trades ---
       if (counteringTradeId) {
+        // Only a pending trade that involves the proposing team can be countered;
+        // otherwise anyone could cancel any trade by "countering" it.
+        const original = await tx.trade.findUnique({
+          where: { id: counteringTradeId },
+          select: { status: true, initiatingTeamId: true, assets: { select: { fromTeamId: true, toTeamId: true } } },
+        });
+        const involved =
+          original &&
+          (original.initiatingTeamId === initiatingTeamId ||
+            original.assets.some((a) => a.fromTeamId === initiatingTeamId || a.toTeamId === initiatingTeamId));
+        if (!involved) throw forbidden("You can only counter a trade your team is part of.");
+        if (original.status !== TradeStatus.PENDING) throw conflict(`That trade is already ${original.status}.`);
+
         // Mark the old trade as CANCELLED
         await tx.trade.update({
           where: { id: counteringTradeId },
@@ -168,7 +184,8 @@ export async function POST(request: Request) {
 
       for (const teamId of uniqueTeamIds) {
         if (!teamManagers.some(m => m.teamId === teamId)) {
-          throw new Error(`Cannot propose trade: No primary manager found for team ${teamId}`);
+          const name = teamMap.get(teamId) ?? teamId;
+          throw conflict(`Cannot propose trade: ${name} has no primary manager.`);
         }
       }
 
@@ -274,12 +291,4 @@ export async function POST(request: Request) {
 
     // 4. Send the successful response back to the frontend
     return NextResponse.json(newTrade, { status: 201 });
-
-  } catch (error) {
-    console.error("Trade Proposal Error:", error);
-    return NextResponse.json(
-      { error: "Failed to propose trade." },
-      { status: 500 }
-    );
-  }
-}
+});
