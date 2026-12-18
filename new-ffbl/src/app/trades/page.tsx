@@ -12,6 +12,7 @@ export default async function TradesDashboard() {
   const session = await getServerSession(authOptions);
   const myTeamId = (session?.user as any)?.teamId;
   const userId = (session?.user as any)?.id; 
+  const isPrimaryManager = session?.user?.isPrimaryManager ?? false;
 
   if (!myTeamId) {
     return (
@@ -176,8 +177,8 @@ export default async function TradesDashboard() {
                   <div className="w-full sm:w-auto flex justify-center sm:justify-end">
                     <TradeActionButtons 
                       tradeId={trade.id} 
-                      userId={userId}
                       teamId={myTeamId}
+                      isPrimaryManager={isPrimaryManager}
                       tradeAssets={trade.assets}
                       settings={settings}
                       isInitiator={isInitiator} 

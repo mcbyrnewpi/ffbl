@@ -9,7 +9,6 @@ import Link from 'next/link';
 
 interface Props {
   tradeId: string;
-  userId: string;
   teamId: string; 
   tradeAssets: any[]; 
   settings: any; 
@@ -19,11 +18,12 @@ interface Props {
   hasApproved?: boolean;
   pendingApprovalsCount?: number;
   isDeadlinePassed?: boolean;
+  /** Only a team's primary manager can respond to trades; co-managers see the buttons disabled. */
+  isPrimaryManager: boolean;
 }
 
 export default function TradeActionButtons({ 
   tradeId, 
-  userId, 
   teamId, 
   tradeAssets, 
   settings, 
@@ -32,13 +32,24 @@ export default function TradeActionButtons({
   redirectTo, 
   hasApproved, 
   pendingApprovalsCount,
-  isDeadlinePassed = false
+  isDeadlinePassed = false,
+  isPrimaryManager,
 }: Props) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   if (status !== 'PENDING') return null;
+
+  // Co-managers can see the trade but not act on it (decided 2026-12-18). The API
+  // enforces this too; disabling here just keeps the buttons honest.
+  const blocked = !isPrimaryManager;
+  const blockedNote = blocked ? (
+    <span className="text-xs font-medium text-slate-500" role="note">
+      Only your team&apos;s primary manager can respond to trades.
+    </span>
+  ) : null;
+  const disabledStyle = 'disabled:opacity-50 disabled:cursor-not-allowed';
 
   // Intercept the approval click to check roster limits first
   const handleApproveClick = async () => {
@@ -63,7 +74,7 @@ export default function TradeActionButtons({
       const res = await fetch('/api/trades/approve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tradeId, userId, correspondingMoves })
+        body: JSON.stringify({ tradeId, correspondingMoves })
       });
       
       if (res.ok) {
@@ -96,7 +107,7 @@ export default function TradeActionButtons({
       const res = await fetch('/api/trades/decline', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tradeId, userId })
+        body: JSON.stringify({ tradeId })
       });
       
       if (res.ok) {
@@ -125,11 +136,12 @@ export default function TradeActionButtons({
         )}
         <button 
           onClick={handleDecline} 
-          disabled={isLoading}
-          className="px-6 py-2 bg-red-50 hover:bg-red-100 text-red-600 text-sm font-bold rounded-lg transition-colors disabled:opacity-50"
+          disabled={isLoading || blocked}
+          className={`px-6 py-2 bg-red-50 enabled:hover:bg-red-100 text-red-600 text-sm font-bold rounded-lg transition-colors ${disabledStyle}`}
         >
           {isLoading ? 'Cancelling...' : 'Cancel Trade'}
         </button>
+        {blockedNote}
       </div>
     );
   }
@@ -139,23 +151,30 @@ export default function TradeActionButtons({
     <>
       <button 
         onClick={handleApproveClick}
-        disabled={isLoading}
-        className="px-6 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-bold rounded-lg transition-colors disabled:opacity-50"
+        disabled={isLoading || blocked}
+        className={`px-6 py-2 bg-green-600 enabled:hover:bg-green-700 text-white text-sm font-bold rounded-lg transition-colors ${disabledStyle}`}
       >
         {isLoading ? 'Processing...' : 'Approve Deal'}
       </button>
       
-      <Link href={`/trades/build?counter=${tradeId}`} className="px-6 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold rounded-lg transition-colors flex items-center justify-center">
-  Counter Offer
-</Link>
+      {blocked ? (
+        <span aria-disabled="true" className="px-6 py-2 bg-slate-100 text-slate-700 text-sm font-bold rounded-lg opacity-50 cursor-not-allowed flex items-center justify-center">
+          Counter Offer
+        </span>
+      ) : (
+        <Link href={`/trades/build?counter=${tradeId}`} className="px-6 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold rounded-lg transition-colors flex items-center justify-center">
+          Counter Offer
+        </Link>
+      )}
       
       <button 
         onClick={handleDecline}
-        disabled={isLoading} 
-        className="px-6 py-2 bg-red-50 hover:bg-red-100 text-red-600 text-sm font-bold rounded-lg transition-colors disabled:opacity-50"
+        disabled={isLoading || blocked} 
+        className={`px-6 py-2 bg-red-50 enabled:hover:bg-red-100 text-red-600 text-sm font-bold rounded-lg transition-colors ${disabledStyle}`}
       >
         {isLoading ? 'Declining...' : 'Decline'}
       </button>
+      {blockedNote}
 
       <CorrespondingMovesModal 
         isOpen={isModalOpen}

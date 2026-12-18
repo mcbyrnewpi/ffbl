@@ -99,8 +99,8 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
           actionButtons={viewer && (
             <TradeActionButtons 
               tradeId={trade.id} 
-              userId={viewer.id}
               teamId={viewer.teamId ?? ''}
+              isPrimaryManager={viewer.isPrimaryManager}
               tradeAssets={trade.assets as any}
               settings={settings}
               isInitiator={isInitiator}

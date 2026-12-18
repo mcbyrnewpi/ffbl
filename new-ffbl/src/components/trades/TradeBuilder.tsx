@@ -85,6 +85,8 @@ export default function TradeBuilder({ initialTeams, initialPlayers, initialPick
   }, []);
 
   const CURRENT_USER_TEAM_ID = (session?.user as any)?.teamId || '';
+  // Proposing is the team's approval, so only its primary manager can (decided 2026-12-18).
+  const canPropose = session?.user?.isPrimaryManager ?? false;
 
   const [assets, setAssets] = useState<UIAsset[]>(() => {
     const getZone = (type: string, dbId: string) => {
@@ -347,13 +349,20 @@ export default function TradeBuilder({ initialTeams, initialPlayers, initialPick
           </div>
         </div>
 
-        <button 
-          onClick={handleProposeClick} 
-          disabled={isSubmitting}
-          className="w-full sm:w-auto px-8 py-4 sm:py-3 bg-blue-600 hover:bg-blue-700 text-white font-black text-base sm:text-sm rounded-xl sm:rounded-lg shadow-sm shadow-blue-500/25 transition-all disabled:opacity-50 disabled:shadow-none flex items-center justify-center gap-2"
-        >
-          {isSubmitting ? 'Processing...' : 'Propose Trade'}
-        </button>
+        <div className="flex flex-col items-stretch sm:items-end gap-1">
+          <button 
+            onClick={handleProposeClick} 
+            disabled={isSubmitting || !canPropose}
+            className="w-full sm:w-auto px-8 py-4 sm:py-3 bg-blue-600 enabled:hover:bg-blue-700 text-white font-black text-base sm:text-sm rounded-xl sm:rounded-lg shadow-sm shadow-blue-500/25 transition-all disabled:opacity-50 disabled:shadow-none disabled:cursor-not-allowed flex items-center justify-center gap-2"
+          >
+            {isSubmitting ? 'Processing...' : 'Propose Trade'}
+          </button>
+          {!canPropose && (
+            <span className="text-xs font-medium text-slate-500" role="note">
+              Only your team&apos;s primary manager can propose trades.
+            </span>
+          )}
+        </div>
       </div>
     );
 
