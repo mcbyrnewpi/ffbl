@@ -148,6 +148,12 @@ Ordered by priority: how much a screen is used, multiplied by how much it hurts 
   - The persona selector is a large dropdown; use tabs or chips.
   - The asset-flow canvas has a lot of empty space for a 2-team, 2-player trade; size it to its content.
   - The "Trade Summary by Team" cards are the clearest part of the page, so put them first.
+- **Idea (future, 2026-12-18, owner): "pack opening" when a trade completes.** Each team in the trade gets a sealed card pack; tap to open, and the incoming players and picks pop out as baseball cards, like opening real packs. Builds on the signature card (What to keep). Notes for when it's built:
+  - **When it shows:** the final approver sees it right away; every other team sees it on their next visit, so it needs a per-team "unopened" state (fits 6c `Notification`). Each team opens only its own incoming cards.
+  - **Pick cards:** draft picks have no card design yet; one is needed (year, round, original team).
+  - **Motion:** respect `prefers-reduced-motion` (cards appear without the burst), and keep a "skip" so it's never in the way.
+  - **Pairs with** the AI trade media: open the pack, then read the reactions.
+
 ### 4. Draft room (`/draft`), make-or-break on draft day
 
 - **80 cells of "---"**, with right-aligned team names and **no pick numbers**. A manager can't find "my next pick".
