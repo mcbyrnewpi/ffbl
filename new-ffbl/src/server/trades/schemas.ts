@@ -1,0 +1,54 @@
+// Request bodies for the trade routes, and the shape of corresponding moves.
+import { z } from 'zod';
+
+const id = z.string().min(1);
+
+export const LevelSchema = z.enum(['MLB', 'AAA', 'AA', 'A']);
+export const StatusSchema = z.enum(['ACTIVE', 'IL', 'IL_60', 'NA']);
+
+/** Moves a team commits to so the trade leaves its roster legal (escrow). */
+export const CorrespondingMovesSchema = z.object({
+  drops: z.array(id).default([]),
+  levelChanges: z.array(z.object({ playerId: id, newLevel: LevelSchema })).default([]),
+  statusChanges: z.array(z.object({ playerId: id, newStatus: StatusSchema })).default([]),
+});
+export type CorrespondingMoves = z.infer<typeof CorrespondingMovesSchema>;
+
+const MaybeMoves = CorrespondingMovesSchema.nullish();
+
+export const TradeAssetInputSchema = z
+  .object({
+    fromTeamId: id,
+    toTeamId: id,
+    playerId: id.nullish(),
+    draftPickId: id.nullish(),
+  })
+  .refine((a) => Boolean(a.playerId) !== Boolean(a.draftPickId), {
+    message: 'Each asset must be exactly one player or one draft pick.',
+  })
+  .refine((a) => a.fromTeamId !== a.toTeamId, { message: 'An asset must move between two different teams.' });
+export type TradeAssetInput = z.infer<typeof TradeAssetInputSchema>;
+
+export const ProposeBodySchema = z.object({
+  initiatingTeamId: id,
+  /** 0 or missing means the offer never expires. */
+  expiresInDays: z.number().int().min(0).max(60).nullish(),
+  assets: z.array(TradeAssetInputSchema).min(1, 'A trade needs at least one asset.'),
+  correspondingMoves: MaybeMoves,
+  counteringTradeId: id.nullish(),
+});
+export type ProposeBody = z.infer<typeof ProposeBodySchema>;
+
+export const ApproveBodySchema = z.object({ tradeId: id, correspondingMoves: MaybeMoves });
+export const DeclineBodySchema = z.object({ tradeId: id });
+
+/** Read stored moves leniently: old rows hold JSON null or partial objects. */
+export function readStoredMoves(value: unknown): CorrespondingMoves {
+  const parsed = CorrespondingMovesSchema.safeParse(value ?? {});
+  return parsed.success ? parsed.data : { drops: [], levelChanges: [], statusChanges: [] };
+}
+
+/** Every player a set of moves touches. */
+export function movePlayerIds(moves: CorrespondingMoves): string[] {
+  return [...moves.drops, ...moves.levelChanges.map((c) => c.playerId), ...moves.statusChanges.map((c) => c.playerId)];
+}
