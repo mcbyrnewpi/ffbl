@@ -114,6 +114,8 @@ Ordered by priority: how much a screen is used, multiplied by how much it hurts 
 - The Farm System card and list views are both solid. The "Ineligible" state (red card, explanation) is a good pattern; keep it.
 - Tabs overflow on mobile ("Hall o…"). The shared `Tabs` component fixes this.
 
+- **Farm System "Ineligible" badge (2026-12-14):** players who aged out while at a level are grandfathered (legal until their next transaction), but the farm page still shows a bouncing red "Ineligible" badge. Keep it until 6b, then replace it with a neutral note such as "Aged out of AA: legal here, can't return if moved". Not red, not animated.
+
 ### 2. Dashboard (`/`)
 
 - **Fans (step 6c) change the dashboard's shape:** design **one personalised dashboard**. Managers see their own team first, then followed teams; fans see followed teams; signed-out visitors see the league overview. Build it once, after 6c's `TeamFollow` exists.
