@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Users, LayoutDashboard, ArrowRightLeft, Shield, Search, Menu, X, LogOut, LogIn, ShieldAlert, Activity, BookOpen, Gavel } from 'lucide-react';
+import { Users, LayoutDashboard, ArrowRightLeft, Shield, ShieldCheck, Search, Menu, X, LogOut, LogIn, ShieldAlert, Activity, BookOpen, Gavel } from 'lucide-react';
 import GlobalSearch from './GlobalSearch';
 import { useSession, signIn, signOut } from 'next-auth/react';
 
@@ -15,7 +15,21 @@ export default function SideNav() {
   const userRole = (session?.user as any)?.role;
   const isCommishOrAdmin = userRole === 'COMMISH' || userRole === 'ADMIN';
 
-  const navLinks = [
+  // A manager's own team, one tap from anywhere (DESIGN: Navigation). It stays active
+  // on every page under the team: roster, farm system, draft picks.
+  const myTeamId = session?.user?.teamId ?? null;
+  const myTeamHref = myTeamId ? `/teams/${myTeamId}` : null;
+
+  type NavLink = { href: string; icon: React.ReactNode; label: string; isActive?: (path: string) => boolean };
+  const navLinks: NavLink[] = [
+    ...(myTeamHref
+      ? [{
+          href: myTeamHref,
+          icon: <ShieldCheck size={18} />,
+          label: 'My Team',
+          isActive: (path: string) => path === myTeamHref || path.startsWith(`${myTeamHref}/`),
+        }]
+      : []),
     { href: '/', icon: <LayoutDashboard size={18} />, label: 'Dashboard' },
     { href: '/teams', icon: <Shield size={18} />, label: 'Franchises' },
     { href: '/players', icon: <Search size={18} />, label: 'Player Search' },
@@ -24,6 +38,8 @@ export default function SideNav() {
     { href: '/transactions', icon: <Activity size={18} />, label: 'Transactions'},
     { href: '/history', icon: <BookOpen size={18} />, label: 'League Info' },
   ];
+
+  const isActive = (link: NavLink) => (link.isActive ? link.isActive(pathname) : pathname === link.href);
 
   return (
     <>
@@ -54,8 +70,9 @@ export default function SideNav() {
                 key={link.href}
                 href={link.href}
                 onClick={() => setIsOpen(false)} 
+                aria-current={isActive(link) ? 'page' : undefined}
                 className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors font-bold ${
-                  pathname === link.href ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  isActive(link) ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                 }`}
               >
                 {link.icon} {link.label}
@@ -129,8 +146,9 @@ export default function SideNav() {
             <Link
               key={link.href}
               href={link.href}
+              aria-current={isActive(link) ? 'page' : undefined}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors font-bold text-sm ${
-                pathname === link.href ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                isActive(link) ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
               }`}
             >
               {link.icon} {link.label}

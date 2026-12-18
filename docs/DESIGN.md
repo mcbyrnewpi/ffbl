@@ -106,6 +106,10 @@ Today there are none: 152 `<button>`s use 44 different class strings, 18 modals 
 
 Ordered by priority: how much a screen is used, multiplied by how much it hurts today.
 
+### Navigation (all screens)
+
+- **No quick way to your own team (2026-12-18, owner feedback).** Reaching it takes Franchises → find the team → tap, every time. Add a **"My Team"** entry at the top of the side nav (desktop and the mobile drawer share `SideNav.tsx`), linking to the viewer's team and shown only to signed-in managers. It stays highlighted anywhere under that team (roster, farm system, draft picks). When fans arrive (6c), it can become "My Teams" with followed teams, matching the personalised dashboard.
+
 ### 1. Franchise page (`/teams/[id]`), used most
 
 - **The header uses about 300 px before any roster appears.** On mobile, the 6 stat pills wrap and leave HOF alone on a second row. Compress the header into one row: logo, name, motto and manager. Make the stat pills a single scrolling strip.
@@ -144,7 +148,6 @@ Ordered by priority: how much a screen is used, multiplied by how much it hurts 
   - The persona selector is a large dropdown; use tabs or chips.
   - The asset-flow canvas has a lot of empty space for a 2-team, 2-player trade; size it to its content.
   - The "Trade Summary by Team" cards are the clearest part of the page, so put them first.
-
 ### 4. Draft room (`/draft`), make-or-break on draft day
 
 - **80 cells of "---"**, with right-aligned team names and **no pick numbers**. A manager can't find "my next pick".
