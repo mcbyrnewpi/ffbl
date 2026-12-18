@@ -1,7 +1,7 @@
 // src/app/api/trades/propose/route.ts
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { ApprovalStatus, TradeStatus } from '@prisma/client';
+import { ApprovalStatus, TradeCancelReason, TradeStatus } from '@prisma/client';
 import { Resend } from 'resend';
 import { TradeProposedEmail } from '@/emails/TradeProposedEmail';
 import { requireTeamManager } from '@/server/auth';
@@ -22,7 +22,9 @@ export const POST = route(async (request: Request) => {
       throw badRequest("Invalid payload: Must include an initiating team and at least one asset.");
     }
 
-    await requireTeamManager(initiatingTeamId, { primary: true });
+    const viewer = await requireTeamManager(initiatingTeamId, { primary: true });
+    // Name snapshot for trade history (display name only; never the email).
+    const proposerName = (await prisma.user.findUnique({ where: { id: viewer.id }, select: { name: true } }))?.name ?? null;
 
     const isParty = (assets as { fromTeamId?: unknown; toTeamId?: unknown }[]).some((a) => a.fromTeamId === initiatingTeamId || a.toTeamId === initiatingTeamId);
     if (!isParty) throw badRequest("The proposing team must be part of the trade.");
@@ -74,10 +76,28 @@ export const POST = route(async (request: Request) => {
         if (!involved) throw forbidden("You can only counter a trade your team is part of.");
         if (original.status !== TradeStatus.PENDING) throw conflict(`That trade is already ${original.status}.`);
 
-        // Mark the old trade as CANCELLED
+        // Close the old trade as countered; the new one links back to it (PLAN T8)
+        const counteredAt = new Date();
         await tx.trade.update({
           where: { id: counteringTradeId },
-          data: { status: TradeStatus.CANCELLED }
+          data: {
+            status: TradeStatus.CANCELLED,
+            cancelReason: TradeCancelReason.COUNTERED,
+            cancelledByTeamId: initiatingTeamId,
+            closedAt: counteredAt,
+          }
+        });
+
+        // A counter is the countering team's answer to the original, so record
+        // it as their response; the trade's cancelReason says it was a counter.
+        await tx.tradeApproval.updateMany({
+          where: { tradeId: counteringTradeId, teamId: initiatingTeamId, status: ApprovalStatus.PENDING },
+          data: {
+            status: ApprovalStatus.REJECTED,
+            decidedByUserId: viewer.id,
+            decidedByName: proposerName,
+            respondedAt: counteredAt,
+          }
         });
       }
 
@@ -114,6 +134,9 @@ export const POST = route(async (request: Request) => {
       const trade = await tx.trade.create({
         data: {
           initiatingTeamId,
+          proposedByUserId: viewer.id,
+          proposedByName: proposerName,
+          counteredFromTradeId: counteringTradeId || null,
           expiresAt,
           status: TradeStatus.PENDING,
           assets: {
@@ -189,13 +212,19 @@ export const POST = route(async (request: Request) => {
         }
       }
 
-      const approvalData = teamManagers.map((manager) => {
+      // One approval per team (PLAN DB5). Proposing is the proposing team's approval,
+      // which also carries its corresponding moves.
+      const now = new Date();
+      const approvalData = uniqueTeamIds.map((teamId) => {
+        const isProposer = teamId === initiatingTeamId;
         return {
           tradeId: trade.id,
-          userId: manager.id, 
-          status: manager.teamId === initiatingTeamId ? ApprovalStatus.APPROVED : ApprovalStatus.PENDING,
-          // ⬅️ NEW: Attach the escrow moves to the initiator's auto-approved ticket!
-          correspondingMoves: manager.teamId === initiatingTeamId ? correspondingMoves : null
+          teamId,
+          status: isProposer ? ApprovalStatus.APPROVED : ApprovalStatus.PENDING,
+          decidedByUserId: isProposer ? viewer.id : null,
+          decidedByName: isProposer ? proposerName : null,
+          respondedAt: isProposer ? now : null,
+          correspondingMoves: isProposer ? correspondingMoves : null
         };
       });
 

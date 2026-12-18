@@ -373,7 +373,8 @@ model User {
 
   isPrimaryManager Boolean @default(false)
 
-  tradeApprovals TradeApproval[]
+  tradeDecisions TradeApproval[] @relation("TradeDecisions")
+  tradesProposed Trade[]         @relation("TradesProposed")
   tradeComments  TradeComment[]
 
   announcements   Announcement[]
@@ -413,6 +414,10 @@ model Team {
 
   assetsSent     TradeAsset[] @relation("AssetsSent")
   assetsReceived TradeAsset[] @relation("AssetsReceived")
+
+  tradesInitiated Trade[]         @relation("TradesInitiated")
+  tradesCancelled Trade[]         @relation("TradesCancelled")
+  tradeApprovals  TradeApproval[]
 
   transactions Transaction[]
   standings    SeasonStanding[]
@@ -519,12 +524,31 @@ model DraftPick {
 }
 
 model Trade {
-  id               String      @id @default(cuid())
-  status           TradeStatus @default(PENDING)
+  id     String      @id @default(cuid())
+  status TradeStatus @default(PENDING)
+
   initiatingTeamId String
+  initiatingTeam   Team    @relation("TradesInitiated", fields: [initiatingTeamId], references: [id])
+  proposedByUserId String?
+  proposedBy       User?   @relation("TradesProposed", fields: [proposedByUserId], references: [id], onDelete: SetNull)
+  // Name at the time, so history survives the user being renamed or deleted.
+  proposedByName   String?
 
   aiAnalysis Json?
   expiresAt  DateTime?
+
+  // Lifecycle (PLAN T8, DB6): PENDING -> PROCESSED | CANCELLED (with a reason) | EXPIRED.
+  // closedAt is when it left PENDING; for a processed trade that is its processed time.
+  closedAt          DateTime?
+  cancelReason      TradeCancelReason?
+  cancelledByTeamId String?
+  cancelledByTeam   Team?              @relation("TradesCancelled", fields: [cancelledByTeamId], references: [id])
+
+  // A counter-offer points at the trade it replaced, so a negotiation can be followed.
+  // Cancelled and expired trades are never deleted (year in review, step 13).
+  counteredFromTradeId String? @unique
+  counteredFrom        Trade?  @relation("CounterOffers", fields: [counteredFromTradeId], references: [id], onDelete: SetNull)
+  counteredBy          Trade?  @relation("CounterOffers")
 
   approvals TradeApproval[]
   assets    TradeAsset[]
@@ -576,29 +600,43 @@ model TradeComment {
   updatedAt DateTime @default(now()) @updatedAt
 }
 
+// One per team in the trade (PLAN DB5). Keyed by team, not user, so a change of
+// primary manager while a trade is pending doesn't strand the approval.
 model TradeApproval {
   id      String         @id @default(cuid())
   tradeId String
-  userId  String
+  teamId  String
   status  ApprovalStatus @default(PENDING)
+
+  // Who approved or declined for the team, and when. Null while pending.
+  // decidedByName is the name at the time, so history survives a rename or deletion.
+  decidedByUserId String?
+  decidedByName   String?
+  respondedAt     DateTime?
 
   correspondingMoves Json?
 
-  trade Trade @relation(fields: [tradeId], references: [id], onDelete: Cascade)
-  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trade     Trade @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+  team      Team  @relation(fields: [teamId], references: [id])
+  decidedBy User? @relation("TradeDecisions", fields: [decidedByUserId], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
 
-  @@unique([tradeId, userId])
+  @@unique([tradeId, teamId])
 }
 
 enum TradeStatus {
   PENDING
-  APPROVED
-  VETOED
   PROCESSED
   CANCELLED
+  EXPIRED
+}
+
+enum TradeCancelReason {
+  DECLINED
+  WITHDRAWN
+  COUNTERED
 }
 
 enum ApprovalStatus {

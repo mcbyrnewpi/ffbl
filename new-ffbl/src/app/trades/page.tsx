@@ -11,7 +11,6 @@ import PageHeader from '@/components/layout/PageHeader';
 export default async function TradesDashboard() {
   const session = await getServerSession(authOptions);
   const myTeamId = (session?.user as any)?.teamId;
-  const userId = (session?.user as any)?.id; 
   const isPrimaryManager = session?.user?.isPrimaryManager ?? false;
 
   if (!myTeamId) {
@@ -47,9 +46,7 @@ export default async function TradesDashboard() {
           draftPick: true
         }
       },
-      approvals: {
-        include: { user: true }
-      }
+      approvals: true
     },
     orderBy: { createdAt: 'desc' }
   });
@@ -107,9 +104,9 @@ export default async function TradesDashboard() {
             const initiatorName = trade.assets.find(a => a.fromTeamId === trade.initiatingTeamId)?.fromTeam.name 
               || trade.assets.find(a => a.toTeamId === trade.initiatingTeamId)?.toTeam.name 
               || 'Another Team';
-            const userApproval = trade.approvals.find((a: any) => a.userId === userId);
+            const userApproval = trade.approvals.find((a) => a.teamId === myTeamId);
             const hasApproved = userApproval?.status === 'APPROVED';
-            const pendingApprovalsCount = trade.approvals.filter((a: any) => a.status === 'PENDING').length;
+            const pendingApprovalsCount = trade.approvals.filter((a) => a.status === 'PENDING').length;
 
             // Group the assets by receiving team for a cleaner display
             const groupedAssets = trade.assets.reduce((acc: any, asset: any) => {

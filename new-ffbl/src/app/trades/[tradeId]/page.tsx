@@ -14,7 +14,6 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
 
   const viewer = await getViewer();
   const myTeamId = viewer?.teamId ?? undefined;
-  const userId = viewer?.id;
 
   const trade = await prisma.trade.findUnique({
     where: { id: tradeId },
@@ -32,7 +31,7 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
 
   const isInitiator = trade.initiatingTeamId === myTeamId;
   
-  const userApproval = trade.approvals.find(a => a.userId === userId);
+  const userApproval = trade.approvals.find(a => a.teamId === myTeamId);
   const hasApproved = userApproval?.status === 'APPROVED';
   const pendingApprovalsCount = trade.approvals.filter(a => a.status === 'PENDING').length;
 
@@ -59,9 +58,7 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
   const statusColors: Record<string, string> = {
     PENDING: "bg-yellow-100 text-yellow-700",
     CANCELLED: "bg-red-100 text-red-700",
-    REJECTED: "bg-red-100 text-red-700",
-    VETOED: "bg-red-100 text-red-700",
-    APPROVED: "bg-green-100 text-green-700",
+    EXPIRED: "bg-slate-100 text-slate-600",
     PROCESSED: "bg-blue-100 text-blue-700",
   };
 

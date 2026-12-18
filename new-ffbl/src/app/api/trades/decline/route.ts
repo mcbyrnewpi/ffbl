@@ -1,7 +1,7 @@
 // src/app/api/trades/decline/route.ts
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { ApprovalStatus, TradeStatus } from '@prisma/client';
+import { ApprovalStatus, TradeCancelReason, TradeStatus } from '@prisma/client';
 import { requireSession } from '@/server/auth';
 import { badRequest, conflict, forbidden, notFound, route } from '@/server/http';
 
@@ -9,6 +9,8 @@ import { badRequest, conflict, forbidden, notFound, route } from '@/server/http'
 // user, never an id from the request body (PLAN S1). Primary managers only (2026-12-18).
 export const POST = route(async (request: Request) => {
     const viewer = await requireSession();
+    // Name snapshot for trade history (display name only; never the email).
+    const viewerName = (await prisma.user.findUnique({ where: { id: viewer.id }, select: { name: true } }))?.name ?? null;
     const body = await request.json();
     const { tradeId } = body;
 
@@ -22,7 +24,7 @@ export const POST = route(async (request: Request) => {
       const trade = await tx.trade.findUnique({
         where: { id: tradeId },
         include: {
-          approvals: { include: { user: true } },
+          approvals: true,
           assets: true,
         },
       });
@@ -32,7 +34,7 @@ export const POST = route(async (request: Request) => {
 
       // 2. Identify who is clicking the button
       const isProposer = trade.initiatingTeamId === viewer.teamId;
-      const userApproval = trade.approvals.find(a => a.userId === viewer.id);
+      const userApproval = trade.approvals.find(a => a.teamId === viewer.teamId);
 
       if (!isProposer && !userApproval) {
         throw forbidden("You are not part of this trade.");
@@ -42,14 +44,19 @@ export const POST = route(async (request: Request) => {
       if (userApproval && !isProposer) {
          await tx.tradeApproval.update({
            where: { id: userApproval.id },
-           data: { status: ApprovalStatus.REJECTED }
+           data: { status: ApprovalStatus.REJECTED, decidedByUserId: viewer.id, decidedByName: viewerName, respondedAt: new Date() }
          });
       }
 
-      // 4. Kill the parent trade
+      // 4. Close the parent trade, recording why and by whom (PLAN T8)
       await tx.trade.update({
         where: { id: tradeId },
-        data: { status: TradeStatus.CANCELLED } 
+        data: {
+          status: TradeStatus.CANCELLED,
+          cancelReason: isProposer ? TradeCancelReason.WITHDRAWN : TradeCancelReason.DECLINED,
+          cancelledByTeamId: viewer.teamId,
+          closedAt: new Date(),
+        }
       });
 
       // 5. The Master Key: Break ALL padlocks associated with this trade

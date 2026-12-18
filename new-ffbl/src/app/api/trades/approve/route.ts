@@ -8,6 +8,8 @@ import { badRequest, conflict, forbidden, notFound, route } from '@/server/http'
 // Only a team's primary manager approves (decided 2026-12-18).
 export const POST = route(async (request: Request) => {
     const viewer = await requireSession();
+    // Name snapshot for trade history (display name only; never the email).
+    const viewerName = (await prisma.user.findUnique({ where: { id: viewer.id }, select: { name: true } }))?.name ?? null;
     const body = await request.json();
     // Escrow moves will look like: { drops: ["playerId1"], levelChanges: [...], statusChanges: [...] }
     const { tradeId, correspondingMoves } = body;
@@ -30,7 +32,7 @@ export const POST = route(async (request: Request) => {
       const trade = await tx.trade.findUnique({
         where: { id: tradeId },
         include: {
-          approvals: { include: { user: true } },
+          approvals: true,
           assets: true,
         },
       });
@@ -38,30 +40,31 @@ export const POST = route(async (request: Request) => {
       if (!trade) throw notFound("Trade not found.");
       if (trade.status !== 'PENDING') throw conflict(`Trade is already ${trade.status}.`);
 
-      // 2. Validate User & Ticket
-      const userApproval = trade.approvals.find(a => a.userId === viewer.id);
-      if (!userApproval) throw forbidden("You are not an approver on this trade.");
-      if (userApproval.status === 'APPROVED') throw conflict("You have already approved this trade.");
-
-      const approvingUser = userApproval.user;
-      if (!approvingUser.teamId) throw forbidden("You are not assigned to a team.");
+      // 2. Validate the team's approval: approvals are keyed by team (PLAN DB5)
+      const approvingTeamId = viewer.teamId;
+      const userApproval = approvingTeamId ? trade.approvals.find(a => a.teamId === approvingTeamId) : undefined;
+      if (!userApproval) throw forbidden("Your team is not part of this trade.");
+      if (userApproval.status === 'APPROVED') throw conflict("Your team has already approved this trade.");
 
       // 3. The Escrow & Progressive Lock
       await tx.tradeApproval.update({
         where: { id: userApproval.id },
         data: { 
           status: 'APPROVED',
+          decidedByUserId: viewer.id,
+          decidedByName: viewerName,
+          respondedAt: new Date(),
           correspondingMoves: correspondingMoves ? correspondingMoves : null
         }
       });
 
       // Lock ONLY this team's assets
       const teamPlayerIds = trade.assets
-        .filter(a => a.fromTeamId === approvingUser.teamId && a.playerId)
+        .filter(a => a.fromTeamId === approvingTeamId && a.playerId)
         .map(a => a.playerId as string);
 
       const teamPickIds = trade.assets
-        .filter(a => a.fromTeamId === approvingUser.teamId && a.draftPickId)
+        .filter(a => a.fromTeamId === approvingTeamId && a.draftPickId)
         .map(a => a.draftPickId as string);
 
       // Extract players from this manager's corresponding moves
@@ -105,7 +108,7 @@ export const POST = route(async (request: Request) => {
       for (const approval of trade.approvals) {
         // Grab the moves from the DB, or from the current request if it's the final voter
         const moves = (approval.id === userApproval.id ? correspondingMoves : approval.correspondingMoves) as any;
-        const managerTeamId = approval.user.teamId;
+        const managerTeamId = approval.teamId;
         
         if (moves?.drops && Array.isArray(moves.drops) && managerTeamId) {
           for (const dropPlayerId of moves.drops) {
@@ -241,7 +244,7 @@ export const POST = route(async (request: Request) => {
       // D. Finalize the Trade Record
       await tx.trade.update({
         where: { id: trade.id },
-        data: { status: 'PROCESSED' }
+        data: { status: 'PROCESSED', closedAt: new Date() }
       });
 
       // ==========================================
