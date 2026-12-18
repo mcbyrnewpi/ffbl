@@ -148,6 +148,11 @@ Ordered by priority: how much a screen is used, multiplied by how much it hurts 
   - The persona selector is a large dropdown; use tabs or chips.
   - The asset-flow canvas has a lot of empty space for a 2-team, 2-player trade; size it to its content.
   - The "Trade Summary by Team" cards are the clearest part of the page, so put them first.
+  - **Revamp (owner, 2026-12-18):** the asset flow and the trade screen are fun and worth keeping, but due a redesign. Seen on a 3-pick trade:
+    - **Picks don't say whose pick they are.** "2027 Round 1" appears twice, both "From Geckos", with nothing to tell them apart. Show the original team ("2027 1st · via Chinballs"); the execution transactions already store it ("2027 1st Round Pick (Bullet Club)").
+    - **Colour carries meaning in the flow.** The edge colour (blue or green) is what ties each asset to its receiving team. Label the edges or the asset nodes with the destination, or group the assets by receiver, so the colours aren't needed to follow it.
+    - **Teams appear twice:** on the left as senders and on the right as receivers. For a 2-team trade, two side-by-side columns ("Bridge Four gets / Geckos gets") say the same thing in less space. Keep the graph for 3 or more teams, where it earns its place.
+    - **Emoji icons** (🎯 and the ticket) stand in for asset types; use the shared icons and the pick card design from the pack-opening idea below.
 - **Idea (future, 2026-12-18, owner): "pack opening" when a trade completes.** Each team in the trade gets a sealed card pack; tap to open, and the incoming players and picks pop out as baseball cards, like opening real packs. Builds on the signature card (What to keep). Notes for when it's built:
   - **When it shows:** the final approver sees it right away; every other team sees it on their next visit, so it needs a per-team "unopened" state (fits 6c `Notification`). Each team opens only its own incoming cards.
   - **Pick cards:** draft picks have no card design yet; one is needed (year, round, original team).
