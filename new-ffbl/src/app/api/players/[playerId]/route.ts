@@ -98,8 +98,11 @@ export async function PATCH(
     // 🛡️ THE BOUNCER: MINOR LEAGUE ELIGIBILITY ENFORCEMENT 🌟
     if (newTeamId && newLevel && ['AAA', 'AA', 'A'].includes(newLevel)) {
       const isMovingToOrWithinMinors = newTeamId !== currentPlayer.teamId || newLevel !== currentPlayer.level;
-      
-      if (isMovingToOrWithinMinors) {
+      // Coming back from the IL or NA list counts as a transaction, so a grandfathered
+      // player is re-checked at his level (decided 2026-12-18).
+      const isActivating = newStatus === 'ACTIVE' && ['IL', 'IL_60', 'NA'].includes(currentPlayer.status);
+
+      if (isMovingToOrWithinMinors || isActivating) {
         const playerToCheck = { ...currentPlayer, mlbRawData: newMlbRawData };
         
         // 1. Is this specific player eligible for this level?
