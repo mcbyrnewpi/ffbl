@@ -71,7 +71,18 @@ Day to day:
 | :--- | :--- |
 | Schema change | `npx prisma db push && npx prisma generate` (this project uses `db push`, not `prisma migrate`) |
 | Inspect data | `npx prisma studio` |
+| Unit tests | `npm test` (pure functions, no database, under a second) |
+| Database tests | `npm run test:db` (needs the test database below); `npm run test:all` runs both |
 | Before pushing | `npm run lint && npm run build`, the same build Vercel runs |
+
+### Running tests
+
+Unit tests (`*.test.ts`) need nothing. Database tests (`*.db.test.ts`) run against a separate local database, never the dev one. One-time setup:
+
+1. `createdb ffbl_test`
+2. Add `TEST_DATABASE_URL` to `new-ffbl/.env.local`: your local `DATABASE_URL` with the database name changed to `ffbl_test`.
+
+Each `npm run test:db` drops and rebuilds that database's schema from `schema.prisma` (via `prisma migrate diff --from-empty`, so it never drifts), and empties every table before each test. Because it's destructive, a guard refuses to run unless the host is `localhost` and the database name ends in `_test`. The tests never read `DATABASE_URL` from `.env`. Factories for test data live in `src/server/test/factories.ts`.
 
 ---
 
