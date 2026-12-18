@@ -2,7 +2,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { TransType } from '@prisma/client'; 
-import { checkMinorLeagueEligibility, validateTeamFarmSystem } from '@/lib/roster-rules'; // 🌟 NEW IMPORTS
+import { checkMinorLeagueEligibility } from '@/lib/roster-rules';
 
 export async function PATCH(
   request: Request,
@@ -112,22 +112,8 @@ export async function PATCH(
           );
         }
 
-        // 2. The Poison Pill: Is the team's entire farm system compliant?
-        // We pass the pending move so the Bouncer knows we are trying to fix the illegal player!
-        const systemCheck = await validateTeamFarmSystem(newTeamId, { 
-          playerId: playerId, 
-          newLevel: newLevel 
-        });
-        
-        if (!systemCheck.isValid) {
-          return NextResponse.json(
-            { 
-              error: "Farm System Non-Compliant", 
-              message: `Move Blocked: Your farm system contains ineligible players. You must promote or drop them before making Minor League roster moves.\n\nViolations:\n- ${systemCheck.violations.join('\n- ')}` 
-            }, 
-            { status: 403 }
-          );
-        }
+        // Only the moving player is checked. Players already in the farm system are
+        // grandfathered until their next transaction (PLAN R5).
       }
     }
 
