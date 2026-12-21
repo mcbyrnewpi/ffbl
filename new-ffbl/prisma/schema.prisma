@@ -616,6 +616,10 @@ model TradeApproval {
 
   correspondingMoves Json?
 
+  // Set when every team had approved but this team's moves or roster kept the trade from
+  // going through: it was emailed and given 24 hours. Cleared when it updates its moves.
+  blockedAt DateTime?
+
   trade     Trade @relation(fields: [tradeId], references: [id], onDelete: Cascade)
   team      Team  @relation(fields: [teamId], references: [id])
   decidedBy User? @relation("TradeDecisions", fields: [decidedByUserId], references: [id], onDelete: SetNull)

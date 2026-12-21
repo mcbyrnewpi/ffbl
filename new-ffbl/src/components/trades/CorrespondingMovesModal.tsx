@@ -11,6 +11,7 @@ import type { CorrespondingMoves } from '@/server/trades/schemas';
 import type { LevelOption } from '@/server/roster/eligibility';
 import {
   LEVELS,
+  choicesFromMoves,
   missingPlacements,
   rosterAfter,
   toMoves,
@@ -28,10 +29,12 @@ interface Props {
   teamId: string;
   tradeAssets: AssetLike[];
   settings: MovesSettings | null;
-  /** Proposing or approving: only changes the wording. */
-  mode?: 'propose' | 'approve';
-  /** The trade this offer replaces: its players are free to use again. */
-  counteringTradeId?: string;
+  /** Proposing, approving, or updating the moves on a held trade: only changes the wording. */
+  mode?: 'propose' | 'approve' | 'update';
+  /** A trade whose locks to ignore: the one a counter replaces, or the held trade being updated. */
+  exceptTradeId?: string;
+  /** Moves to start from, such as the team's earlier moves on a held trade. */
+  initialMoves?: CorrespondingMoves;
 }
 
 type RosterPlayer = {
@@ -95,7 +98,8 @@ export default function CorrespondingMovesModal({
   tradeAssets,
   settings,
   mode = 'approve',
-  counteringTradeId,
+  exceptTradeId,
+  initialMoves,
 }: Props) {
   const [roster, setRoster] = useState<RosterPlayer[]>([]);
   const [options, setOptions] = useState<Record<string, LevelOption[]>>({});
@@ -119,7 +123,7 @@ export default function CorrespondingMovesModal({
       setOwn({});
       setOptionsFailed(false);
       try {
-        const query = counteringTradeId ? `?exceptTrade=${encodeURIComponent(counteringTradeId)}` : '';
+        const query = exceptTradeId ? `?exceptTrade=${encodeURIComponent(exceptTradeId)}` : '';
         const res = await fetch(`/api/rosters/${teamId}${query}`);
         const data = await res.json();
         const players: RosterPlayer[] = (data.players ?? []).filter((p: RosterPlayer) => p.status !== 'RETIRED');
@@ -134,12 +138,14 @@ export default function CorrespondingMovesModal({
         if (cancelled) return;
         setRoster(players);
         setOptions(levelOptions);
+        const initial = initialMoves ? choicesFromMoves(initialMoves, players) : { own: {}, placements: {} };
+        setOwn(initial.own);
         // An active player keeps his level when it's still legal; otherwise the manager picks.
         setPlacements(
           Object.fromEntries(
             incoming.map((p) => {
               const keep = p.status === 'ACTIVE' && p.level && allowed(levelOptions[p.id], p.level as Level);
-              return [p.id, keep ? (p.level as Level) : ''];
+              return [p.id, initial.placements[p.id] ?? (keep ? (p.level as Level) : '')];
             }),
           ),
         );
@@ -153,7 +159,7 @@ export default function CorrespondingMovesModal({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, teamId, counteringTradeId, incoming]);
+  }, [isOpen, teamId, exceptTradeId, incoming, initialMoves]);
 
   if (!isOpen || !settings) return null;
 
@@ -405,7 +411,7 @@ export default function CorrespondingMovesModal({
               disabled={!canConfirm}
               className="px-6 py-2 text-sm font-bold text-white rounded-lg transition-colors bg-green-600 enabled:hover:bg-green-700 shadow-sm disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed"
             >
-              {mode === 'propose' ? 'Send offer' : 'Approve trade'}
+              {mode === 'propose' ? 'Send offer' : mode === 'update' ? 'Save moves' : 'Approve trade'}
             </button>
           </div>
         </div>

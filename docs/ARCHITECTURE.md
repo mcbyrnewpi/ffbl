@@ -145,7 +145,7 @@ flowchart TD
 
 ### Trade lifecycle
 
-The handlers are `src/app/api/trades/{propose,approve,decline}`.
+The handlers are `src/app/api/trades/{propose,approve,decline,moves}`.
 
 ```mermaid
 flowchart TD
@@ -158,7 +158,10 @@ flowchart TD
     E -->|counter| G["Original cancelled,<br/>new proposal starts"]
     E -->|approve| H{"Everyone approved?"}
     H -->|"not yet"| I["Vote recorded,<br/>their assets locked"] --> E
-    H -->|yes| J["Execute in one DB transaction"]
+    H -->|yes| HC{"Every team's moves and<br/>roster still work?"}
+    HC -->|no| HH["Held: approval kept, stuck team emailed,<br/>24 hours to update its moves"] -->|"moves updated"| HC
+    HH -->|"no fix in time,<br/>or deadline passes"| HX["EXPIRED"]
+    HC -->|yes| J["Execute in one DB transaction"]
     J --> J1["1. apply every escrow move"] --> J2["2. move players and picks, then place them"] --> J3["3. release locks, write history"] --> J4{"4. anyone over a roster limit?"}
     J4 -->|yes| JX["Whole transaction rolls back"]
     J4 -->|no| K["PROCESSED"] --> L["Email the league,<br/>generate AI media"]
@@ -172,6 +175,7 @@ flowchart TD
 - **Locks.** `Player.isTradeLocked` and `DraftPick.isTradeLocked` cache which assets are committed to an open trade. `liveLocks` in `server/trades/locks.ts` is the live answer: the player route uses it to refuse roster moves, and the trade builder and corresponding-moves window use it to show those assets as unavailable.
 - **One at a time.** Every trade action, and every roster move, runs through `tradeTransaction` (`server/trades/transaction.ts`), which takes one Postgres advisory lock. Two managers acting at the same instant are handled in turn, so a trade can't execute twice and a player can't be promised twice.
 - **Expiry.** An offer is dead the moment `expiresAt` passes: locks, screens and actions all check the time, not just the status. Marking the row `EXPIRED` happens on trade actions and after page loads (`server/trades/expire-after.ts`), so no scheduled job is needed.
+- **Held trades.** Rosters can change while an offer waits, so when the last approval finds another team's moves or roster no longer work, the approval is kept and the trade is held instead of refused (`completeOrHold` in `engine.ts`). That team's `TradeApproval.blockedAt` is set, it is emailed once (`server/trades/held-email.ts`), and the offer's expiry resets to 24 hours from the alert. It updates or confirms its moves through `POST /api/trades/moves`, which completes the trade or holds it for whichever team is now stuck (a newly stuck team gets its own email and a fresh 24 hours). Once every team has approved, nobody can withdraw, decline or counter. Nothing completes after the trade deadline. An expired held trade names the team that didn't act.
 - **All or nothing.** Execution is a single `prisma.$transaction`. If the final roster check fails, nothing moves and no history is written.
 
 ### Draft

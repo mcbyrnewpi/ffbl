@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
 import { HttpError } from '@/server/http';
 import { makeLeagueSettings, makeManager, makePick, makePlayer, makeProspect, makeTeam } from '@/server/test/factories';
-import { approveTrade, declineTrade, proposeTrade, type Actor } from './engine';
+import { approveTrade, declineTrade, proposeTrade, updateMoves, type Actor } from './engine';
 import { expireStaleTrades } from './transaction';
 
 // A small league: three teams, each with a primary manager, two players and a pick.
@@ -244,15 +244,15 @@ describe('corresponding move rules (S2)', () => {
     await rejects(proposeTrade(A, { initiatingTeamId: A.teamId, assets, correspondingMoves: { ...none, drops: [pB] } }), 400);
   });
 
-  it('re-checks moves stored on a pending offer at execution, and changes nothing if one is bad', async () => {
+  it('re-checks moves stored on a pending offer at execution, and holds the trade if one is bad', async () => {
     const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B), swap(B, pB, A)] });
     // As an offer made before these rules existed could look.
     await prisma.tradeApproval.updateMany({ where: { tradeId: trade.id, teamId: A.teamId }, data: { correspondingMoves: { ...none, drops: [pC] } } });
 
-    const err = await approveTrade(B, { tradeId: trade.id }).then(() => null, (e) => e);
+    const result = await approveTrade(B, { tradeId: trade.id });
 
-    expect(err).toMatchObject({ status: 409 });
-    expect(err.message).toContain('Bridge Four');
+    expect(result.executed).toBe(false);
+    expect(result.alerted).toEqual([expect.objectContaining({ teamName: 'Bridge Four', problem: expect.stringMatching(/not on the roster/) })]);
     expect((await prisma.trade.findUniqueOrThrow({ where: { id: trade.id } })).status).toBe('PENDING');
     expect((await prisma.player.findUniqueOrThrow({ where: { id: pC } })).teamId).toBe(C.teamId);
     expect((await prisma.player.findUniqueOrThrow({ where: { id: pA } })).teamId).toBe(A.teamId);
@@ -460,12 +460,14 @@ describe('execution checks', () => {
     await rejects(approveTrade(B, { tradeId: trade.id }), 409);
   });
 
-  it('refuses a trade that leaves another team over a limit, naming the team, and changes nothing (R2)', async () => {
+  it('holds a trade that would leave another team over a limit, naming the team, and moves nothing (R2)', async () => {
     await makeLeagueSettings({ mlbLimit: 3 });
     const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(B, pB, A)] });
     // Bridge Four fills its last MLB spot after proposing.
     await makePlayer({ teamId: A.teamId });
-    expect(await message(approveTrade(B, { tradeId: trade.id }))).toBe('Bridge Four would be over a roster limit: MLB is over its limit (4/3).');
+    const result = await approveTrade(B, { tradeId: trade.id });
+    expect(result.status).toBe('Approved. Waiting on Bridge Four to adjust its roster.');
+    expect(result.alerted?.[0].problem).toMatch(/MLB is over its limit \(4\/3\)/);
     expect((await tradeRow(trade.id)).status).toBe('PENDING');
     expect((await prisma.player.findUniqueOrThrow({ where: { id: pB } })).teamId).toBe(B.teamId);
   });
@@ -588,7 +590,7 @@ describe('incoming players and placements (4e)', () => {
     expect(await levelOf(vet)).toBe('MLB');
   });
 
-  it('re-checks a placement at execution, and changes nothing if it is no longer legal', async () => {
+  it('re-checks a placement at execution, and holds the trade if it is no longer legal', async () => {
     const prospect = (await makeProspect({ teamId: B.teamId, level: 'AAA' })).id;
     const trade = await proposeTrade(A, {
       initiatingTeamId: A.teamId,
@@ -597,7 +599,8 @@ describe('incoming players and placements (4e)', () => {
     });
     await prisma.player.update({ where: { id: prospect }, data: { mlbRawData: veteranData } });
 
-    expect(await message(approveTrade(B, { tradeId: trade.id }))).toMatch(/Bridge Four's corresponding moves are no longer legal.*can't be placed at AA/);
+    const result = await approveTrade(B, { tradeId: trade.id });
+    expect(result.alerted?.map((t) => t.problem)).toEqual([expect.stringMatching(/can't be placed at AA/)]);
     expect((await prisma.player.findUniqueOrThrow({ where: { id: prospect } })).teamId).toBe(B.teamId);
   });
 
@@ -644,5 +647,107 @@ describe('roster limits at propose and approve (4e)', () => {
   it('does not check limits when the league has them switched off', async () => {
     await makeLeagueSettings({ enforceRosterLimits: false });
     expect((await proposeTrade(A, { initiatingTeamId: A.teamId, assets: assets() })).status).toBe('PENDING');
+  });
+});
+
+describe('trades held for a team to adjust its roster (4e)', () => {
+  const HOUR = 60 * 60 * 1000;
+  let trade: { id: string };
+  let t0: Date;
+
+  // Bridge Four offers Alpha Two for Bravo; Bullet Club approves after Bridge Four filled its last MLB spot.
+  beforeEach(async () => {
+    await makeLeagueSettings({ mlbLimit: 3 });
+    t0 = new Date();
+    trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(B, pB, A)], expiresInDays: 5 }, t0);
+    await makePlayer({ teamId: A.teamId, lastName: 'Filler' });
+  });
+  const approvalOf = (teamId: string) => prisma.tradeApproval.findFirstOrThrow({ where: { tradeId: trade.id, teamId } });
+  const ownerOf = async (id: string) => (await prisma.player.findUniqueOrThrow({ where: { id } })).teamId;
+
+  it("keeps the final approval, alerts the stuck team, and gives it 24 hours", async () => {
+    const result = await approveTrade(B, { tradeId: trade.id }, t0);
+
+    expect(result).toMatchObject({ executed: false, alerted: [{ teamId: A.teamId, teamName: 'Bridge Four' }] });
+    expect((await approvalOf(B.teamId)).status).toBe('APPROVED');
+    expect((await approvalOf(A.teamId)).blockedAt).toEqual(t0);
+    expect((await tradeRow(trade.id)).expiresAt).toEqual(new Date(t0.getTime() + 24 * HOUR));
+    expect(await ownerOf(pB)).toBe(B.teamId);
+    expect(await lockedPlayers()).toEqual(['Bravo']);
+  });
+
+  it('completes when the stuck team updates its moves', async () => {
+    await approveTrade(B, { tradeId: trade.id }, t0);
+
+    const result = await updateMoves(A, { tradeId: trade.id, correspondingMoves: { drops: [pA2] } }, t0);
+
+    expect(result.executed).toBe(true);
+    expect(await ownerOf(pB)).toBe(A.teamId);
+    expect(await ownerOf(pA2)).toBeNull();
+    expect((await approvalOf(A.teamId)).blockedAt).toBeNull();
+  });
+
+  it('completes when the stuck team made room elsewhere and just confirms', async () => {
+    await approveTrade(B, { tradeId: trade.id }, t0);
+    await prisma.player.updateMany({ where: { lastName: 'Filler' }, data: { teamId: null } });
+    expect((await updateMoves(A, { tradeId: trade.id }, t0)).executed).toBe(true);
+  });
+
+  it("refuses an update that still doesn't work, and keeps the trade held", async () => {
+    await approveTrade(B, { tradeId: trade.id }, t0);
+    expect(await message(updateMoves(A, { tradeId: trade.id }, t0))).toMatch(/over a limit: MLB is over its limit \(4\/3\)/);
+    expect((await tradeRow(trade.id)).status).toBe('PENDING');
+  });
+
+  it("alerts a team whose roster went wrong while the other was fixing, with a fresh 24 hours", async () => {
+    await approveTrade(B, { tradeId: trade.id }, t0);
+    await makePlayer({ teamId: B.teamId, status: 'IL' });
+    await makeLeagueSettings({ mlbLimit: 3, ilLimit: 0 });
+    const later = new Date(t0.getTime() + 5 * HOUR);
+
+    const result = await updateMoves(A, { tradeId: trade.id, correspondingMoves: { drops: [pA2] } }, later);
+
+    expect(result).toMatchObject({ executed: false, alerted: [{ teamName: 'Bullet Club' }] });
+    expect(result.status).toBe('Waiting on Bullet Club to adjust its roster.');
+    expect((await approvalOf(B.teamId)).blockedAt).toEqual(later);
+    expect((await approvalOf(A.teamId)).blockedAt).toBeNull();
+    expect((await tradeRow(trade.id)).expiresAt).toEqual(new Date(later.getTime() + 24 * HOUR));
+  });
+
+  it("doesn't alert a team twice or extend its time while it stays stuck", async () => {
+    await approveTrade(B, { tradeId: trade.id }, t0);
+    await prisma.tradeApproval.updateMany({ where: { tradeId: trade.id, teamId: A.teamId }, data: { correspondingMoves: { drops: [pC] } } });
+    // Bullet Club confirms again; Bridge Four is still stuck.
+    const result = await updateMoves(B, { tradeId: trade.id }, new Date(t0.getTime() + HOUR));
+    expect(result).toMatchObject({ executed: false, alerted: [] });
+    expect((await tradeRow(trade.id)).expiresAt).toEqual(new Date(t0.getTime() + 24 * HOUR));
+  });
+
+  it('expires 24 hours after the alert if nothing changes', async () => {
+    await approveTrade(B, { tradeId: trade.id }, t0);
+    await expireStaleTrades(new Date(t0.getTime() + 25 * HOUR));
+    expect((await tradeRow(trade.id)).status).toBe('EXPIRED');
+    expect(await lockedPlayers()).toEqual([]);
+  });
+
+  it('no team can withdraw, decline or counter once every team has approved', async () => {
+    await approveTrade(B, { tradeId: trade.id }, t0);
+    expect(await message(declineTrade(A, { tradeId: trade.id }, t0))).toMatch(/Every team has approved this trade/);
+    expect(await message(declineTrade(B, { tradeId: trade.id }, t0))).toMatch(/Every team has approved this trade/);
+    await rejects(proposeTrade(B, { initiatingTeamId: B.teamId, assets: [swap(B, pB2, A)], counteringTradeId: trade.id }, t0), 409);
+    expect((await tradeRow(trade.id)).status).toBe('PENDING');
+  });
+
+  it('refuses updates after the trade deadline: no trade if it is not complete by then', async () => {
+    await approveTrade(B, { tradeId: trade.id }, t0);
+    await makeLeagueSettings({ mlbLimit: 3, tradeDeadline: new Date(t0.getTime() + HOUR) });
+    await rejects(updateMoves(A, { tradeId: trade.id, correspondingMoves: { drops: [pA2] } }, new Date(t0.getTime() + 2 * HOUR)), 403);
+    expect(await ownerOf(pB)).toBe(B.teamId);
+  });
+
+  it('refuses an update to a trade still waiting on approvals, or from an outsider', async () => {
+    await rejects(updateMoves(A, { tradeId: trade.id }, t0), 409);
+    await approveTrade(B, { tradeId: trade.id }, t0);
+    await rejects(updateMoves(C, { tradeId: trade.id }, t0), 403);
   });
 });

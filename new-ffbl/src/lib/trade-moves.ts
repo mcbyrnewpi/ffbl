@@ -60,3 +60,22 @@ export function needsMovesWindow(input: { roster: ProjectedPlayer[]; incoming: P
   const none = { drops: [], levelChanges: [], statusChanges: [], placements: [] };
   return rosterAfter({ ...input, moves: none }).over.length > 0;
 }
+
+/** The window's choices that would produce these moves: to start from a team's earlier moves. */
+export function choicesFromMoves(
+  moves: CorrespondingMoves,
+  roster: ProjectedPlayer[],
+): { own: Record<string, OwnChoice>; placements: Record<string, Placement> } {
+  const own: Record<string, OwnChoice> = {};
+  const levelOf = new Map(roster.map((p) => [p.id, p.level]));
+  const newLevel = new Map(moves.levelChanges.map((c) => [c.playerId, c.newLevel]));
+  for (const id of moves.drops) own[id] = 'DROP';
+  for (const { playerId, newLevel: level } of moves.levelChanges) own[playerId] = `LEVEL:${level}`;
+  for (const { playerId, newStatus } of moves.statusChanges) {
+    const level = (newLevel.get(playerId) ?? levelOf.get(playerId)) as Level | null | undefined;
+    // The window only activates players; other status changes can't be shown, so they're left out.
+    if (newStatus === 'ACTIVE' && level) own[playerId] = `ACTIVATE:${level}`;
+  }
+  const placements: Record<string, Placement> = Object.fromEntries(moves.placements.map((p) => [p.playerId, p.level]));
+  return { own, placements };
+}

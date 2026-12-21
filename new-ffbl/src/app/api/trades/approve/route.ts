@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { requireSession } from '@/server/auth';
 import { forbidden, parseBody, route } from '@/server/http';
 import { approveTrade } from '@/server/trades/engine';
+import { emailHeldTrade } from '@/server/trades/held-email';
 import { ApproveBodySchema } from '@/server/trades/schemas';
 
 // The approver is the signed-in user, never an id from the request body (PLAN S1).
@@ -14,6 +15,8 @@ export const POST = route(async (request: Request) => {
     const body = await parseBody(request, ApproveBodySchema);
 
     const result = await approveTrade({ userId: viewer.id, teamId: viewer.teamId }, body);
+    // A trade held for another team's moves: tell that team (owner, 2026-12-21).
+    await emailHeldTrade(body.tradeId, result);
 
     // AI coverage for the completed trade (background; reworked in step 7, PLAN A2).
     if (result.executed) {

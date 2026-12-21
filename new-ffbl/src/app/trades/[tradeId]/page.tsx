@@ -9,6 +9,8 @@ import TradeActionButtons from '@/components/trades/TradeActionButtons';
 import TradeMediaSection from '@/components/trades/TradeMediaSection';
 import { expireTradesAfterResponse } from '@/server/trades/expire-after';
 import { displayStatus, timeLeft } from '@/server/trades/expiry';
+import { stuckTeams } from '@/server/trades/engine';
+import { heldView } from '@/server/trades/held-view';
 
 export default async function TradeDetailsPage({ params }: { params: Promise<{ tradeId: string }> }) {
   const resolvedParams = await params;
@@ -62,6 +64,12 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
 
   const initiatorName = teamDictionary[trade.initiatingTeamId] || 'Another Team';
 
+  // Every team approved but it's waiting on a team's moves: the stuck team sees why, live.
+  const hold = heldView(status, trade.approvals, teamDictionary, myTeamId);
+  const ownProblem = hold.ownStuck
+    ? ((await stuckTeams(prisma, trade, now)).find((t) => t.teamId === myTeamId)?.problem ?? null)
+    : null;
+
   const statusColors: Record<string, string> = {
     PENDING: "bg-yellow-100 text-yellow-700",
     CANCELLED: "bg-red-100 text-red-700",
@@ -103,12 +111,28 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
           involvedTeamIds={involvedTeamIds}
           teamDictionary={teamDictionary}
           title={customTitle}
-          notice={trade.cancelReason === 'ASSET_UNAVAILABLE' && (
-            <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700">
-              <strong>Cancelled automatically:</strong> {trade.cancelledByTeam?.name ?? 'A team'} committed a player or
-              pick in this offer to another trade.
-            </p>
-          )}
+          notice={
+            (trade.cancelReason === 'ASSET_UNAVAILABLE' && (
+              <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700">
+                <strong>Cancelled automatically:</strong> {trade.cancelledByTeam?.name ?? 'A team'} committed a player or
+                pick in this offer to another trade.
+              </p>
+            )) ||
+            (hold.held && (
+              <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-slate-800">
+                <strong>On hold:</strong> every team has approved
+                {hold.ownStuck
+                  ? `, but your moves need to change. ${ownProblem ?? 'Your roster fits now: confirm your moves below to complete the trade.'} Update them below before it expires.`
+                  : `. Waiting on ${hold.waitingOn.join(' and ') || 'a team'} to adjust ${hold.waitingOn.length > 1 ? 'their rosters' : 'its roster'} before it expires.`}
+              </p>
+            )) ||
+            (hold.lapsedBy.length > 0 && (
+              <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700">
+                <strong>Expired:</strong> every team approved, but {hold.lapsedBy.join(' and ')} didn&apos;t adjust{' '}
+                {hold.lapsedBy.length > 1 ? 'their rosters' : 'its roster'} in time.
+              </p>
+            ))
+          }
           actionButtons={viewer && (
             <TradeActionButtons 
               tradeId={trade.id} 
@@ -121,6 +145,13 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
               redirectTo="/trades"
               hasApproved={hasApproved} 
               pendingApprovalsCount={pendingApprovalsCount} 
+              isDeadlinePassed={settings?.tradeDeadline ? now > settings.tradeDeadline : false}
+              held={hold.held}
+              waitingOn={hold.waitingOn}
+              ownStuck={hold.ownStuck}
+              ownProblem={ownProblem}
+              ownMoves={hold.ownMoves}
+              holdExplainedAbove
             />
           )}
         />

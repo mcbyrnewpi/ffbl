@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { missingPlacements, needsMovesWindow, rosterAfter, toMoves, type MovesSettings } from './trade-moves';
+import { choicesFromMoves, missingPlacements, needsMovesWindow, rosterAfter, toMoves, type MovesSettings } from './trade-moves';
 
 const SETTINGS: MovesSettings = { enforceRosterLimits: true, mlbLimit: 25, aaaLimit: 2, aaLimit: 6, aLimit: 6, ilLimit: 5, il60Limit: null, naLimit: 2 };
 const p = (id: string, level: string | null, status = 'ACTIVE') => ({ id, level, status });
@@ -70,5 +70,16 @@ describe('needsMovesWindow', () => {
 
   it('opens when the trade alone would put the roster over a limit', () => {
     expect(needsMovesWindow({ ...base, incoming: [p('x', 'MLB', 'NA'), p('y', 'MLB', 'NA'), p('z', 'MLB', 'NA')] })).toBe(true);
+  });
+});
+
+describe('choicesFromMoves', () => {
+  const roster = [p('a', 'MLB'), p('b', 'AAA', 'IL'), p('c', null, 'NA'), p('d', 'AA')];
+
+  it('turns stored moves back into the choices that made them', () => {
+    const own = { a: 'LEVEL:AAA', b: 'ACTIVATE:AAA', c: 'ACTIVATE:AA', d: 'DROP' } as const;
+    const placements = { x: 'AA' } as const;
+    const moves = toMoves(own, roster, placements);
+    expect(choicesFromMoves(moves, roster)).toEqual({ own, placements });
   });
 });

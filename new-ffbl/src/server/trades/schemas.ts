@@ -49,6 +49,8 @@ export const ProposeBodySchema = z.object({
 export type ProposeBody = z.infer<typeof ProposeBodySchema>;
 
 export const ApproveBodySchema = z.object({ tradeId: id, correspondingMoves: MaybeMoves });
+/** A team updating its moves on a trade held for them (or confirming them). */
+export const UpdateMovesBodySchema = ApproveBodySchema;
 export const DeclineBodySchema = z.object({ tradeId: id });
 
 /** Read stored moves leniently: old rows hold JSON null or partial objects. */

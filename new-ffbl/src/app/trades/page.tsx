@@ -4,6 +4,7 @@ import { authOptions } from '@/server/auth-options';
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import TradeActionButtons from '@/components/trades/TradeActionButtons';
+import { heldView } from '@/server/trades/held-view';
 import RecentTrades from '@/components/trades/RecentTrades';
 import PageContainer from '@/components/layout/PageContainer';
 import PageHeader from '@/components/layout/PageHeader';
@@ -72,6 +73,13 @@ export default async function TradesDashboard() {
   
   // Determine if the trade deadline has passed
   const isDeadlinePassed = settings?.tradeDeadline ? now > settings.tradeDeadline : false;
+
+  // A held trade lists who it's waiting on; the stuck team opens it to see why and update.
+  const heldProps = (trade: (typeof pendingTrades)[number]) => {
+    const names = Object.fromEntries(trade.assets.flatMap((a) => [[a.fromTeamId, a.fromTeam.name], [a.toTeamId, a.toTeam.name]]));
+    const hold = heldView('PENDING', trade.approvals, names, myTeamId);
+    return { held: hold.held, waitingOn: hold.waitingOn, ownStuck: hold.ownStuck, ownMoves: hold.ownMoves };
+  };
 
   return (
     <PageContainer>
@@ -188,6 +196,7 @@ export default async function TradesDashboard() {
                       hasApproved={hasApproved}
                       pendingApprovalsCount={pendingApprovalsCount}
                       isDeadlinePassed={isDeadlinePassed} 
+                      {...heldProps(trade)}
                     />
                   </div>
 

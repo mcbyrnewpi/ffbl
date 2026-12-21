@@ -73,6 +73,10 @@ async function assertBeforeDeadline(tx: Prisma.TransactionClient, now: Date, mes
   if (settings?.tradeDeadline && now > settings.tradeDeadline) throw forbidden(message);
 }
 
+/** Once every team has approved, no one backs out (owner, 2026-12-21). */
+const HELD_NO_BACKING_OUT =
+  'Every team has approved this trade, so it can no longer be withdrawn, declined or countered. It completes once the moves are made, or expires.';
+
 /** Why a trade that isn't pending can't be acted on. */
 const closed = (status: TradeStatus) =>
   conflict(status === TradeStatus.EXPIRED ? 'This offer has expired.' : `This trade is already ${status}.`);
@@ -169,6 +173,7 @@ export async function proposeTrade(actor: Actor, input: ProposeInput, now: Date 
           original.assets.some((a) => a.fromTeamId === initiatingTeamId || a.toTeamId === initiatingTeamId));
       if (!involved) throw forbidden('You can only counter a trade your team is part of.');
       if (original.status !== TradeStatus.PENDING) throw closed(original.status);
+      if (fullyApproved(original)) throw conflict(HELD_NO_BACKING_OUT);
 
       await tx.trade.update({
         where: { id: original.id },
@@ -246,11 +251,178 @@ export async function proposeTrade(actor: Actor, input: ProposeInput, now: Date 
 // Approve, and execute once every team has approved
 // ---------------------------------------------------------------------------------
 
+/** A team whose moves or roster keep a fully approved trade from going through. */
+export type StuckTeam = { teamId: string; teamName: string; problem: string };
+
+export type ApproveResult = {
+  status: string;
+  executed: boolean;
+  /** Teams newly asked to adjust their roster: the route emails them. */
+  alerted?: StuckTeam[];
+  /** When a held trade now expires. */
+  expiresAt?: Date | null;
+};
+
+const HOLD_MS = 24 * 60 * 60 * 1000;
+
+type TradeWithParts = Prisma.TradeGetPayload<{ include: { approvals: true; assets: true } }>;
+
+const names = (teams: { teamName: string }[]) => teams.map((t) => t.teamName).join(' and ');
+
+/** Every team in a fully approved trade, checked as it stands now. Problems first, in approval order. */
+export async function stuckTeams(tx: Prisma.TransactionClient, trade: TradeWithParts, now: Date): Promise<StuckTeam[]> {
+  const tradedPlayerIds = new Set(trade.assets.flatMap((a) => (a.playerId ? [a.playerId] : [])));
+  const teams = await tx.team.findMany({ where: { id: { in: trade.approvals.map((a) => a.teamId) } }, select: { id: true, name: true } });
+  const stuck: StuckTeam[] = [];
+  for (const approval of trade.approvals) {
+    const moves = readStoredMoves(approval.correspondingMoves);
+    const problem =
+      (await findMoveProblem(tx, { teamId: approval.teamId, moves, tradedPlayerIds, incomingPlayerIds: playersTo(trade.assets, approval.teamId), now })) ??
+      (await findLimitProblem(tx, approval.teamId, moves, trade.assets));
+    if (problem) stuck.push({ teamId: approval.teamId, teamName: teams.find((t) => t.id === approval.teamId)?.name ?? 'A team', problem });
+  }
+  return stuck;
+}
+
+/** Whether every team has approved: from then on the trade completes or expires, and no one can back out. */
+const fullyApproved = (trade: { approvals: { status: string }[] }) => trade.approvals.every((a) => a.status === ApprovalStatus.APPROVED);
+
+/**
+ * Every team has approved. Execute the trade, or, if a team's moves or roster no longer
+ * work (rosters change while an offer waits), hold it: that team is alerted once and the
+ * offer expires 24 hours later unless it fixes them (owner, 2026-12-21).
+ */
+async function completeOrHold(
+  tx: Prisma.TransactionClient,
+  tradeId: string,
+  touched: { playerIds: Set<string>; pickIds: Set<string> },
+  now: Date,
+): Promise<ApproveResult> {
+  const trade = await tx.trade.findUniqueOrThrow({ where: { id: tradeId }, include: { approvals: true, assets: true } });
+
+  // An asset that has gone can't be fixed with moves, so that stops the trade outright (PLAN T6).
+  await assertOwned(tx, trade.assets);
+
+  const stuck = await stuckTeams(tx, trade, now);
+  if (stuck.length > 0) {
+    const alerted = stuck.filter((t) => !trade.approvals.find((a) => a.teamId === t.teamId)?.blockedAt);
+    for (const approval of trade.approvals) {
+      const isStuck = stuck.some((t) => t.teamId === approval.teamId);
+      const blockedAt = isStuck ? (approval.blockedAt ?? now) : null;
+      if (blockedAt?.getTime() !== approval.blockedAt?.getTime()) {
+        await tx.tradeApproval.update({ where: { id: approval.id }, data: { blockedAt } });
+      }
+    }
+    let expiresAt = trade.expiresAt;
+    if (alerted.length > 0) {
+      expiresAt = new Date(now.getTime() + HOLD_MS);
+      await tx.trade.update({ where: { id: trade.id }, data: { expiresAt } });
+    }
+    await recomputeLocks(tx, touched, now);
+    const whose = stuck.length > 1 ? 'their rosters' : 'its roster';
+    return { status: `Waiting on ${names(stuck)} to adjust ${whose}.`, executed: false, alerted, expiresAt };
+  }
+
+  // A. Each team's corresponding moves, checked just above.
+  const teamMoves = trade.approvals.map((a) => ({ teamId: a.teamId, moves: readStoredMoves(a.correspondingMoves) }));
+  for (const { teamId, moves } of teamMoves) await applyMoves(tx, teamId, moves, now);
+
+  // B. Traded players and picks change hands, recorded under today's names.
+  const snapshots = await nameSnapshots(tx, trade.assets);
+  for (const [i, stored] of trade.assets.entries()) {
+    const asset = { ...stored, ...snapshots[i] };
+    await tx.tradeAsset.update({ where: { id: asset.id }, data: snapshots[i] });
+    if (asset.playerId) {
+      await tx.player.update({ where: { id: asset.playerId }, data: { teamId: asset.toTeamId } });
+      await tx.transaction.create({
+        data: {
+          type: 'TRADE',
+          playerId: asset.playerId,
+          teamId: asset.toTeamId,
+          tradeId: trade.id,
+          details: `Traded from ${asset.fromTeamNameSnapshot} to ${asset.toTeamNameSnapshot}`,
+        },
+      });
+    }
+    if (asset.draftPickId) {
+      await tx.draftPick.update({ where: { id: asset.draftPickId }, data: { currentOwnerId: asset.toTeamId } });
+      await tx.transaction.create({
+        data: {
+          type: 'TRADE',
+          draftPickId: asset.draftPickId,
+          teamId: asset.toTeamId,
+          tradeId: trade.id,
+          details: `Acquired ${asset.pickNameSnapshot || 'Draft Pick'} via trade from ${asset.fromTeamNameSnapshot}.`,
+        },
+      });
+    }
+  }
+
+  // Each team's incoming players go to the levels it chose, now they're on its roster.
+  for (const { teamId, moves } of teamMoves) await applyPlacements(tx, teamId, moves);
+
+  // C. Close the trade, then release its locks (other live trades may still hold some).
+  await tx.trade.update({ where: { id: trade.id }, data: { status: TradeStatus.PROCESSED, closedAt: now } });
+  await tx.tradeApproval.updateMany({ where: { tradeId: trade.id }, data: { blockedAt: null } });
+  await recomputeLocks(tx, touched, now);
+
+  // D. Roster limits after the trade, as a safety net: the checks above should already
+  // have caught this. The whole transaction rolls back if any team is over.
+  const settings = await tx.leagueSettings.findUnique({ where: { id: 1 } });
+  if (!settings) throw new Error('League settings not found.');
+  if (settings.enforceRosterLimits) {
+    const teams = await tx.team.findMany({
+      where: { id: { in: trade.assets.flatMap((a) => [a.fromTeamId, a.toTeamId]) } },
+      select: { name: true, players: { select: { level: true, status: true } } },
+    });
+    for (const team of teams) {
+      const over = checkLimits(countRoster(team.players), settings);
+      if (over.length) throw conflict(`${team.name} would be over a roster limit: ${over.join(' ')}`);
+    }
+  }
+
+  return { status: 'Trade successfully processed!', executed: true };
+}
+
+/** The acting team's own moves and roster, checked before it commits them. */
+async function assertOwnMovesWork(tx: Prisma.TransactionClient, trade: TradeWithParts, teamId: string, moves: CorrespondingMoves, now: Date) {
+  const tradedPlayerIds = new Set(trade.assets.flatMap((a) => (a.playerId ? [a.playerId] : [])));
+  const problem =
+    (await findMoveProblem(tx, { teamId, moves, tradedPlayerIds, incomingPlayerIds: playersTo(trade.assets, teamId), now })) ??
+    (await findLimitProblem(tx, teamId, moves, trade.assets));
+  if (problem) throw badRequest(problem);
+}
+
+/** Commit a team's side and moves: it must still own them and not have promised them elsewhere. */
+async function commitSide(tx: Prisma.TransactionClient, trade: TradeWithParts, teamId: string, moves: CorrespondingMoves, now: Date) {
+  const ownAssets = trade.assets.filter((a) => a.fromTeamId === teamId);
+  const committing = {
+    playerIds: [...ownAssets.flatMap((a) => (a.playerId ? [a.playerId] : [])), ...movePlayerIds(moves)],
+    pickIds: ownAssets.flatMap((a) => (a.draftPickId ? [a.draftPickId] : [])),
+  };
+  await assertOwned(tx, ownAssets);
+  await assertNotCommitted(tx, { ...committing, actingTeamId: teamId, exceptTradeId: trade.id, now });
+  return committing;
+}
+
+async function releaseRivals(
+  tx: Prisma.TransactionClient,
+  committing: { playerIds: string[]; pickIds: string[] },
+  teamId: string,
+  tradeId: string,
+  touched: { playerIds: Set<string>; pickIds: Set<string> },
+  now: Date,
+) {
+  const released = await cancelConflictingTrades(tx, { ...committing, teamId, exceptTradeId: tradeId, now });
+  released.playerIds.forEach((id) => touched.playerIds.add(id));
+  released.pickIds.forEach((id) => touched.pickIds.add(id));
+}
+
 export async function approveTrade(
   actor: Actor,
   input: { tradeId: string; correspondingMoves?: Moves },
   now: Date = new Date(),
-): Promise<{ status: string; executed: boolean }> {
+): Promise<ApproveResult> {
   const { tradeId } = input;
   const ownMoves = readStoredMoves(input.correspondingMoves);
 
@@ -265,25 +437,8 @@ export async function approveTrade(
     if (!approval) throw forbidden('Your team is not part of this trade.');
     if (approval.status === ApprovalStatus.APPROVED) throw conflict('Your team has already approved this trade.');
 
-    const tradedPlayerIds = new Set(trade.assets.flatMap((a) => (a.playerId ? [a.playerId] : [])));
-    const ownProblem =
-      (await findMoveProblem(tx, {
-        teamId: actor.teamId,
-        moves: ownMoves,
-        tradedPlayerIds,
-        incomingPlayerIds: playersTo(trade.assets, actor.teamId),
-        now,
-      })) ?? (await findLimitProblem(tx, actor.teamId, ownMoves, trade.assets));
-    if (ownProblem) throw badRequest(ownProblem);
-
-    // Approving commits this team's side: it must still own it and not have promised it elsewhere.
-    const ownAssets = trade.assets.filter((a) => a.fromTeamId === actor.teamId);
-    const committing = {
-      playerIds: [...ownAssets.flatMap((a) => (a.playerId ? [a.playerId] : [])), ...movePlayerIds(ownMoves)],
-      pickIds: ownAssets.flatMap((a) => (a.draftPickId ? [a.draftPickId] : [])),
-    };
-    await assertOwned(tx, ownAssets);
-    await assertNotCommitted(tx, { ...committing, actingTeamId: actor.teamId, exceptTradeId: trade.id, now });
+    await assertOwnMovesWork(tx, trade, actor.teamId, ownMoves, now);
+    const committing = await commitSide(tx, trade, actor.teamId, ownMoves, now);
 
     await tx.tradeApproval.update({
       where: { id: approval.id },
@@ -297,89 +452,49 @@ export async function approveTrade(
     });
 
     const touched = tradeLockIds(trade, [ownMoves]);
-    const released = await cancelConflictingTrades(tx, { ...committing, teamId: actor.teamId, exceptTradeId: trade.id, now });
-    released.playerIds.forEach((id) => touched.playerIds.add(id));
-    released.pickIds.forEach((id) => touched.pickIds.add(id));
+    await releaseRivals(tx, committing, actor.teamId, trade.id, touched, now);
     const allApproved = trade.approvals.every((a) => a.id === approval.id || a.status === ApprovalStatus.APPROVED);
     if (!allApproved) {
       await recomputeLocks(tx, touched, now);
       return { status: 'Response recorded. Waiting on other managers.', executed: false };
     }
 
-    // --- Execution: everyone has approved ---
+    const result = await completeOrHold(tx, trade.id, touched, now);
+    return result.executed ? result : { ...result, status: `Approved. ${result.status}` };
+  });
+}
 
-    // Teams approve at different times, so check every asset is still where it was (PLAN T6).
-    await assertOwned(tx, trade.assets);
+/**
+ * A team in a fully approved trade updates its moves, or confirms them after making room
+ * elsewhere. The trade then completes, or stays held for whichever team is still stuck.
+ */
+export async function updateMoves(
+  actor: Actor,
+  input: { tradeId: string; correspondingMoves?: Moves },
+  now: Date = new Date(),
+): Promise<ApproveResult> {
+  const { tradeId } = input;
+  const moves = readStoredMoves(input.correspondingMoves);
 
-    // A. Each team's corresponding moves. The other teams' were checked when they
-    // committed them, which may be days ago, so check again before changing anything.
-    const teamMoves = trade.approvals.map((a) => ({
-      teamId: a.teamId,
-      moves: a.id === approval.id ? ownMoves : readStoredMoves(a.correspondingMoves),
-    }));
-    for (const { teamId, moves } of teamMoves) {
-      if (teamId === actor.teamId) continue;
-      const problem = await findMoveProblem(tx, { teamId, moves, tradedPlayerIds, incomingPlayerIds: playersTo(trade.assets, teamId), now });
-      if (problem) {
-        const team = await tx.team.findUnique({ where: { id: teamId }, select: { name: true } });
-        throw conflict(`${team?.name ?? 'Another team'}'s corresponding moves are no longer legal, so the trade can't go through: ${problem}`);
-      }
-    }
-    for (const { teamId, moves } of teamMoves) await applyMoves(tx, teamId, moves, now);
+  return tradeTransaction(now, async (tx) => {
+    // No trade unless it is complete by the deadline (owner, 2026-12-21).
+    await assertBeforeDeadline(tx, now, 'The FFBL trade deadline has passed, so this trade can no longer be completed.');
 
-    // B. Traded players and picks change hands, recorded under today's names.
-    const snapshots = await nameSnapshots(tx, trade.assets);
-    for (const [i, stored] of trade.assets.entries()) {
-      const asset = { ...stored, ...snapshots[i] };
-      await tx.tradeAsset.update({ where: { id: asset.id }, data: snapshots[i] });
-      if (asset.playerId) {
-        await tx.player.update({ where: { id: asset.playerId }, data: { teamId: asset.toTeamId } });
-        await tx.transaction.create({
-          data: {
-            type: 'TRADE',
-            playerId: asset.playerId,
-            teamId: asset.toTeamId,
-            tradeId: trade.id,
-            details: `Traded from ${asset.fromTeamNameSnapshot} to ${asset.toTeamNameSnapshot}`,
-          },
-        });
-      }
-      if (asset.draftPickId) {
-        await tx.draftPick.update({ where: { id: asset.draftPickId }, data: { currentOwnerId: asset.toTeamId } });
-        await tx.transaction.create({
-          data: {
-            type: 'TRADE',
-            draftPickId: asset.draftPickId,
-            teamId: asset.toTeamId,
-            tradeId: trade.id,
-            details: `Acquired ${asset.pickNameSnapshot || 'Draft Pick'} via trade from ${asset.fromTeamNameSnapshot}.`,
-          },
-        });
-      }
-    }
+    const trade = await tx.trade.findUnique({ where: { id: tradeId }, include: { approvals: true, assets: true } });
+    if (!trade) throw notFound('Trade not found.');
+    if (trade.status !== TradeStatus.PENDING) throw closed(trade.status);
+    const approval = trade.approvals.find((a) => a.teamId === actor.teamId);
+    if (!approval) throw forbidden('Your team is not part of this trade.');
+    if (!fullyApproved(trade)) throw conflict('This trade is still waiting on approvals. Approve it instead.');
 
-    // Each team's incoming players go to the levels it chose, now they're on its roster.
-    for (const { teamId, moves } of teamMoves) await applyPlacements(tx, teamId, moves);
+    await assertOwnMovesWork(tx, trade, actor.teamId, moves, now);
+    const committing = await commitSide(tx, trade, actor.teamId, moves, now);
+    await tx.tradeApproval.update({ where: { id: approval.id }, data: { correspondingMoves: movesJson(moves), blockedAt: null } });
 
-    // C. Close the trade, then release its locks (other live trades may still hold some).
-    await tx.trade.update({ where: { id: trade.id }, data: { status: TradeStatus.PROCESSED, closedAt: now } });
-    await recomputeLocks(tx, touched, now);
-
-    // D. Roster limits after the trade (the whole transaction rolls back if any team is over).
-    const settings = await tx.leagueSettings.findUnique({ where: { id: 1 } });
-    if (!settings) throw new Error('League settings not found.');
-    if (settings.enforceRosterLimits) {
-      const teams = await tx.team.findMany({
-        where: { id: { in: trade.assets.flatMap((a) => [a.fromTeamId, a.toTeamId]) } },
-        select: { name: true, players: { select: { level: true, status: true } } },
-      });
-      for (const team of teams) {
-        const over = checkLimits(countRoster(team.players), settings);
-        if (over.length) throw conflict(`${team.name} would be over a roster limit: ${over.join(' ')}`);
-      }
-    }
-
-    return { status: 'Trade successfully processed!', executed: true };
+    // The old moves and the new ones: players dropped from the moves are free again.
+    const touched = tradeLockIds(trade, [moves]);
+    await releaseRivals(tx, committing, actor.teamId, trade.id, touched, now);
+    return completeOrHold(tx, trade.id, touched, now);
   });
 }
 
@@ -402,6 +517,7 @@ export async function declineTrade(
     const isProposer = trade.initiatingTeamId === actor.teamId;
     const approval = trade.approvals.find((a) => a.teamId === actor.teamId);
     if (!isProposer && !approval) throw forbidden('You are not part of this trade.');
+    if (fullyApproved(trade)) throw conflict(HELD_NO_BACKING_OUT);
 
     if (approval && !isProposer) {
       await tx.tradeApproval.update({

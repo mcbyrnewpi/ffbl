@@ -391,7 +391,7 @@ export default function TradeBuilder({ initialTeams, initialPlayers, initialPick
           tradeAssets={formattedAssetsForModal}
           settings={leagueSettings}
           mode="propose"
-          counteringTradeId={initialCounterTrade?.id}
+          exceptTradeId={initialCounterTrade?.id}
         />
       </>
     );

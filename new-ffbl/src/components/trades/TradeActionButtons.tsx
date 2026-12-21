@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import CorrespondingMovesModal from './CorrespondingMovesModal';
 import { checkNeedsCorrespondingMoves } from '@/lib/trade-utils';
 import Link from 'next/link';
+import { AlertTriangle } from 'lucide-react';
+import type { CorrespondingMoves } from '@/server/trades/schemas';
 
 interface Props {
   tradeId: string;
@@ -20,6 +22,15 @@ interface Props {
   isDeadlinePassed?: boolean;
   /** Only a team's primary manager can respond to trades; co-managers see the buttons disabled. */
   isPrimaryManager: boolean;
+  /** Every team approved, but it's waiting on a team's moves (see server/trades/held-view.ts). */
+  held?: boolean;
+  waitingOn?: string[];
+  ownStuck?: boolean;
+  /** Why the viewer's team is holding it up, worked out live; null when its roster fits now; left out where not checked. */
+  ownProblem?: string | null;
+  ownMoves?: CorrespondingMoves;
+  /** The page already explains the hold above the trade, so show only the button. */
+  holdExplainedAbove?: boolean;
 }
 
 export default function TradeActionButtons({ 
@@ -34,6 +45,12 @@ export default function TradeActionButtons({
   pendingApprovalsCount,
   isDeadlinePassed = false,
   isPrimaryManager,
+  held = false,
+  waitingOn = [],
+  ownStuck = false,
+  ownProblem,
+  ownMoves,
+  holdExplainedAbove = false,
 }: Props) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
@@ -81,7 +98,8 @@ export default function TradeActionButtons({
         if (data.executed) {
             alert("Trade fully approved and processed!");
         } else {
-            alert("Vote recorded! Waiting on other managers.");
+            // Waiting on other approvals, or on a team to adjust its roster.
+            alert(data.status || "Vote recorded! Waiting on other managers.");
         }
         router.refresh(); 
         if (redirectTo) router.push(redirectTo);
@@ -93,6 +111,32 @@ export default function TradeActionButtons({
     } catch (error) {
       console.error(error);
       alert('Something went wrong. Check console.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // A held trade: the stuck team saves new moves, or confirms after making room elsewhere.
+  const executeUpdate = async (correspondingMoves: CorrespondingMoves) => {
+    setIsModalOpen(false);
+    setIsLoading(true);
+    try {
+      const res = await fetch('/api/trades/moves', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tradeId, correspondingMoves }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok) {
+        alert(data?.executed ? 'Trade fully approved and processed!' : data?.status || 'Moves saved.');
+        router.refresh();
+      } else {
+        alert(data?.error || 'Failed to save your moves.');
+        router.refresh();
+      }
+    } catch (error) {
+      console.error(error);
+      alert('Something went wrong.');
     } finally {
       setIsLoading(false);
     }
@@ -125,6 +169,58 @@ export default function TradeActionButtons({
       setIsLoading(false);
     }
   };
+
+  // Every team has approved: no one can back out now (owner, 2026-12-21).
+  if (held) {
+    const whose = waitingOn.length > 1 ? 'their rosters' : 'its roster';
+    if (!ownStuck) {
+      if (holdExplainedAbove) return null;
+      return (
+        <span role="status" className="text-sm font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg">
+          Approved by every team. Waiting on {waitingOn.join(' and ') || 'a team'} to adjust {whose}.
+        </span>
+      );
+    }
+    return (
+      <div className="flex flex-col items-stretch sm:items-end gap-2 max-w-md">
+        {!holdExplainedAbove && (
+        <p role="status" className="flex items-start gap-1.5 text-sm text-slate-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-lg">
+          <AlertTriangle size={16} aria-hidden="true" className="shrink-0 mt-0.5 text-amber-600" />
+          <span>
+            <strong>Every team has approved, but your moves need to change.</strong>{' '}
+            {ownProblem === undefined
+              ? 'Open the trade to see what needs to change.'
+              : (ownProblem ?? 'Your roster fits now. Confirm your moves to complete the trade.')}
+          </span>
+        </p>
+        )}
+        <button
+          onClick={() => setIsModalOpen(true)}
+          disabled={isLoading || blocked || isDeadlinePassed}
+          className={`px-6 py-2 bg-green-600 enabled:hover:bg-green-700 text-white text-sm font-bold rounded-lg transition-colors ${disabledStyle}`}
+        >
+          {isLoading ? 'Saving...' : 'Update your moves'}
+        </button>
+        {blockedNote}
+        {isDeadlinePassed && (
+          <span className="text-xs font-medium text-slate-500" role="note">
+            The trade deadline has passed, so this trade can no longer be completed.
+          </span>
+        )}
+        <CorrespondingMovesModal
+          isOpen={isModalOpen}
+          onClose={() => setIsModalOpen(false)}
+          onConfirm={executeUpdate}
+          teamId={teamId}
+          tradeAssets={tradeAssets}
+          settings={settings}
+          mode="update"
+          exceptTradeId={tradeId}
+          initialMoves={ownMoves}
+        />
+      </div>
+    );
+  }
 
   // UI for the Proposer or anyone who has already Approved
   if (isInitiator || hasApproved) {
