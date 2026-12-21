@@ -17,6 +17,7 @@ import {
   Lock,
   CalendarOff
 } from 'lucide-react';
+import TradeProposedBadge from '@/components/trades/TradeProposedBadge';
 
 // 🚨 THE SPAM FIX: A module-level cache so 40 player cards share 1 single API request
 let cachedSettingsPromise: Promise<any> | null = null;
@@ -125,14 +126,7 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
   // In a pending trade: nothing to do until it's settled. The API refuses changes too (PLAN T7).
   // Here rather than in each caller, so every roster view shows it.
   if (player.isTradeLocked) {
-    return (
-      <div
-        className="flex items-center justify-center gap-1.5 px-3 py-1.5 bg-slate-100 text-slate-600 text-xs font-bold rounded-lg border border-slate-200 cursor-not-allowed"
-        title={isMyTeam ? 'Withdraw or decline the trade to manage this player.' : undefined}
-      >
-        <Lock size={14} aria-hidden="true" className="shrink-0" /> In a pending trade
-      </div>
-    );
+    return <TradeProposedBadge tradeId={player.pendingTradeId} className="py-1.5 text-xs rounded-lg" />;
   }
 
   // 🚨 STATE 2: SOMEONE ELSE'S TEAM (WITH DEADLINE CHECK)

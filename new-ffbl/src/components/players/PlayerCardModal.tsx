@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, ArrowRightLeft, Lock, CalendarOff } from 'lucide-react'; // Added CalendarOff icon
+import { X, ArrowRightLeft, CalendarOff } from 'lucide-react'; // Added CalendarOff icon
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import BaseballCard from './BaseballCard';
 import AddPlayerMenu from './AddPlayerMenu';
+import TradeProposedBadge from '@/components/trades/TradeProposedBadge';
 import PlayerActionMenu from '../teams/PlayerActionMenu';
 
 interface PlayerCardModalProps {
@@ -153,9 +154,10 @@ export default function PlayerCardModal({ isOpen, onClose, player }: PlayerCardM
 
               {/* Scenario 3: Trade Locked Indicator */}
               {player.teamId && player.teamId !== myTeamId && player.isTradeLocked && (
-                <div className="flex-1 flex items-center justify-center gap-2 bg-slate-800 text-slate-400 text-sm font-bold py-3 px-4 rounded-xl shadow-xl border border-slate-700 cursor-not-allowed">
-                  <Lock size={14} /> Pending Trade
-                </div>
+                <TradeProposedBadge
+                  tradeId={player.pendingTradeId}
+                  className="flex-1 py-3 text-sm rounded-xl shadow-xl"
+                />
               )}
 
               {/* Scenario 4: User's Own Player -> Manage Options */}

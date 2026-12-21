@@ -477,9 +477,7 @@ export default function TradeBuilder({ initialTeams, initialPlayers, initialPick
                     onMobileAdd={() => handleMobileAdd(asset.id)} 
                     lockedReason={
                       asset.meta?.isTradeLocked
-                        ? asset.sourceTeamId === CURRENT_USER_TEAM_ID
-                          ? 'In your pending trade'
-                          : 'In a pending trade'
+                        ? 'Trade proposed'
                         : undefined
                     }
                   />

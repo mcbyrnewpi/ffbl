@@ -1,16 +1,16 @@
 // src/app/teams/[id]/minors/page.tsx
 import { prisma } from '@/lib/prisma';
 import FarmSystem from '@/components/teams/FarmSystem';
-import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/server/auth-options';
+import { getViewer } from '@/server/auth';
+import { withTradeLocks } from '@/server/trades/lock-view';
 import { checkMinorLeagueEligibility } from '@/lib/roster-rules';
 
 export default async function MinorsPage(props: { params: Promise<{ teamId: string }> }) {
   const { teamId } = await props.params;
 
   // 1. Get session to determine if it's the user's team
-  const session = await getServerSession(authOptions);
-  const myTeamId = (session?.user as any)?.teamId || null;
+  const viewer = await getViewer();
+  const myTeamId = viewer?.teamId ?? null;
 
   const team = await prisma.team.findUnique({
     where: { id: teamId },
@@ -40,7 +40,7 @@ export default async function MinorsPage(props: { params: Promise<{ teamId: stri
   if (!team) return null;
 
   // Run the bouncer on every player and attach any violations
-  const playersWithViolations = team.players.map(player => {
+  const playersWithViolations = (await withTradeLocks(team.players, viewer)).map(player => {
     // We know they are in the minors based on the Prisma query above
     const check = checkMinorLeagueEligibility(player, player.level || 'A');
     return {

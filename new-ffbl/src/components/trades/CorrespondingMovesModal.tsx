@@ -183,7 +183,7 @@ export default function CorrespondingMovesModal({ isOpen, onClose, onConfirm, te
                         </span>
                         {player.isTradeLocked && (
                           <span className="flex items-center gap-1 text-xs font-medium text-slate-600 mt-0.5">
-                            <Lock size={12} aria-hidden="true" className="shrink-0" /> In your pending trade
+                            <Lock size={12} aria-hidden="true" className="shrink-0" /> Trade proposed
                           </span>
                         )}
                       </div>

@@ -35,7 +35,8 @@ export default defineConfig({
           include: ['src/**/*.db.test.ts'],
           // One shared database: files run one at a time; db-setup empties tables per test.
           fileParallelism: false,
-          env: { TEST_DATABASE_URL: dbUrl, DATABASE_URL: dbUrl },
+          // A fake email key: server code builds its client on import, and tests must never send.
+          env: { TEST_DATABASE_URL: dbUrl, DATABASE_URL: dbUrl, RESEND_API_KEY: 're_test' },
           globalSetup: ['src/server/test/global-setup.ts'],
           setupFiles: ['src/server/test/db-setup.ts'],
         },

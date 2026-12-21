@@ -47,7 +47,8 @@ const lockTradeSelect = {
   id: true,
   status: true,
   expiresAt: true,
-  assets: { select: { fromTeamId: true, playerId: true, draftPickId: true } },
+  initiatingTeamId: true,
+  assets: { select: { fromTeamId: true, toTeamId: true, playerId: true, draftPickId: true } },
   approvals: { select: { teamId: true, status: true, correspondingMoves: true } },
 } satisfies Prisma.TradeSelect;
 
