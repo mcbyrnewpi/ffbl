@@ -164,7 +164,7 @@ flowchart TD
     J4 -->|no| K["PROCESSED"] --> L["Email the league,<br/>generate AI media"]
 ```
 
-- **Escrow.** If accepting a trade would push a team over a roster limit, the manager must commit to "corresponding moves" (drops, level changes, status changes) as part of their approval. These are stored as JSON on their `TradeApproval` and carried out at execution. The client-side check in `src/lib/trade-utils.ts` decides when to ask for them; the post-execution sweep in `approve` is the real gate.
+- **Escrow.** If accepting a trade would push a team over a roster limit, the manager must commit to "corresponding moves" (drops, level changes, status changes) as part of their approval. These are stored as JSON on their `TradeApproval` and carried out at execution. The client-side check in `src/lib/trade-utils.ts` decides when to ask for them; the post-execution sweep in `approve` is the real gate. The server checks the moves in `server/trades/moves.ts` when a team commits them, and again for every team at execution: only the team's own players, none of the traded ones, minor-league eligibility on level moves and activations, and the 60-day IL date.
 - **Locks.** `Player.isTradeLocked` and `DraftPick.isTradeLocked` mark assets in an open trade so the UI won't offer them elsewhere.
 - **All or nothing.** Execution is a single `prisma.$transaction`. If the final roster check fails, nothing moves and no history is written.
 

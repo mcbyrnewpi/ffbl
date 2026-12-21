@@ -3,12 +3,13 @@
 // everything it touched (see locks.ts), so no action sets or clears a lock by hand.
 //
 // Step 4d.1 moved this out of the routes with the same behaviour, apart from the lock
-// fixes (T1–T4). Rule enforcement (S2, T7) and execution integrity (T5, T6, R2, R5)
-// come in 4d.2 and 4d.3.
-import { ApprovalStatus, Prisma, TradeCancelReason, TradeStatus, type TransType } from '@prisma/client';
+// fixes (T1–T4). 4d.2 added the corresponding-move rules (S2, see moves.ts); locks being
+// enforced (T7) and execution integrity (T5, T6, R2) follow.
+import { ApprovalStatus, Prisma, TradeCancelReason, TradeStatus } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { badRequest, conflict, forbidden, notFound } from '@/server/http';
 import { recomputeLocks, tradeLockIds } from './locks';
+import { applyMoves, findMoveProblem } from './moves';
 import { movePlayerIds, readStoredMoves, type CorrespondingMoves, type TradeAssetInput } from './schemas';
 
 /** Who is acting: the signed-in user and their team (routes check primary-manager status). */
@@ -78,6 +79,14 @@ export async function proposeTrade(actor: Actor, input: ProposeInput, now: Date 
         throw conflict(`Cannot propose trade: ${teamName.get(teamId)} has no primary manager.`);
       }
     }
+
+    const moveProblem = await findMoveProblem(tx, {
+      teamId: initiatingTeamId,
+      moves: readStoredMoves(correspondingMoves),
+      tradedPlayerIds: new Set(playerIds),
+      now,
+    });
+    if (moveProblem) throw badRequest(moveProblem);
 
     // A counter closes the original as COUNTERED and records it as the countering
     // team's response (PLAN T8). The new trade links back to it.
@@ -161,16 +170,6 @@ export async function proposeTrade(actor: Actor, input: ProposeInput, now: Date 
 // Approve, and execute once every team has approved
 // ---------------------------------------------------------------------------------
 
-const LEVEL_WEIGHT: Record<string, number> = { MLB: 4, AAA: 3, AA: 2, A: 1 };
-
-function statusChangeType(from: string, to: string): TransType {
-  if (from === 'IL' && to === 'ACTIVE') return 'ACTIVATE_FROM_IL';
-  if (from === 'ACTIVE' && to === 'IL') return 'PLACE_ON_IL';
-  if (from === 'NA' && to === 'ACTIVE') return 'ACTIVATE_FROM_NA';
-  if (from === 'ACTIVE' && to === 'NA') return 'PLACE_ON_NA';
-  return 'ADD';
-}
-
 export async function approveTrade(
   actor: Actor,
   input: { tradeId: string; correspondingMoves?: Moves },
@@ -188,6 +187,11 @@ export async function approveTrade(
     const approval = trade.approvals.find((a) => a.teamId === actor.teamId);
     if (!approval) throw forbidden('Your team is not part of this trade.');
     if (approval.status === ApprovalStatus.APPROVED) throw conflict('Your team has already approved this trade.');
+
+    const tradedPlayerIds = new Set(trade.assets.flatMap((a) => (a.playerId ? [a.playerId] : [])));
+    const ownMoves = readStoredMoves(correspondingMoves);
+    const ownProblem = await findMoveProblem(tx, { teamId: actor.teamId, moves: ownMoves, tradedPlayerIds, now });
+    if (ownProblem) throw badRequest(ownProblem);
 
     await tx.tradeApproval.update({
       where: { id: approval.id },
@@ -209,42 +213,21 @@ export async function approveTrade(
 
     // --- Execution: everyone has approved ---
 
-    // A. Each team's corresponding moves (the final approver's come from this request).
-    for (const a of trade.approvals) {
-      const moves = a.id === approval.id ? readStoredMoves(correspondingMoves) : readStoredMoves(a.correspondingMoves);
-      const teamId = a.teamId;
-
-      for (const playerId of moves.drops) {
-        await tx.player.update({ where: { id: playerId }, data: { teamId: null } });
-        await tx.transaction.create({
-          data: { type: 'DROP', playerId, teamId, details: 'Dropped as corresponding move for trade execution.' },
-        });
-      }
-
-      for (const change of moves.levelChanges) {
-        const player = await tx.player.findUnique({ where: { id: change.playerId }, select: { level: true } });
-        if (!player?.level) continue;
-        const type: TransType = (LEVEL_WEIGHT[change.newLevel] ?? 0) > (LEVEL_WEIGHT[player.level] ?? 0) ? 'PROMOTE' : 'DEMOTE';
-        await tx.player.update({ where: { id: change.playerId }, data: { level: change.newLevel } });
-        await tx.transaction.create({
-          data: { type, playerId: change.playerId, teamId, details: `Moved from ${player.level} to ${change.newLevel} as a corresponding move for trade.` },
-        });
-      }
-
-      for (const change of moves.statusChanges) {
-        const player = await tx.player.findUnique({ where: { id: change.playerId }, select: { status: true } });
-        if (!player) continue;
-        await tx.player.update({ where: { id: change.playerId }, data: { status: change.newStatus } });
-        await tx.transaction.create({
-          data: {
-            type: statusChangeType(player.status, change.newStatus),
-            playerId: change.playerId,
-            teamId,
-            details: `Status changed from ${player.status} to ${change.newStatus} as a corresponding move for trade.`,
-          },
-        });
+    // A. Each team's corresponding moves. The other teams' were checked when they
+    // committed them, which may be days ago, so check again before changing anything.
+    const teamMoves = trade.approvals.map((a) => ({
+      teamId: a.teamId,
+      moves: a.id === approval.id ? ownMoves : readStoredMoves(a.correspondingMoves),
+    }));
+    for (const { teamId, moves } of teamMoves) {
+      if (teamId === actor.teamId) continue;
+      const problem = await findMoveProblem(tx, { teamId, moves, tradedPlayerIds, now });
+      if (problem) {
+        const team = await tx.team.findUnique({ where: { id: teamId }, select: { name: true } });
+        throw conflict(`${team?.name ?? 'Another team'}'s corresponding moves are no longer legal, so the trade can't go through: ${problem}`);
       }
     }
+    for (const { teamId, moves } of teamMoves) await applyMoves(tx, teamId, moves, now);
 
     // B. Traded players and picks change hands.
     for (const asset of trade.assets) {

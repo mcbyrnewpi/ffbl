@@ -29,6 +29,16 @@ export function makePlayer(data: Partial<Prisma.PlayerUncheckedCreateInput> = {}
   });
 }
 
+/** A linked 20-year-old with no MLB experience: eligible at every minor league level. */
+export function makeProspect(data: Partial<Prisma.PlayerUncheckedCreateInput> = {}) {
+  return makePlayer({
+    mlbId: 900_000 + next(),
+    birthdate: new Date(Date.UTC(new Date().getUTCFullYear() - 20, 0, 1)),
+    mlbRawData: { currentTeam: { id: 147, name: 'New York Yankees' } },
+    ...data,
+  });
+}
+
 /** The season row for `year` (picks reference it). Award fields are required, so fill placeholders. */
 export function makeSeason(year: number, data: Partial<Prisma.SeasonUncheckedCreateInput> = {}) {
   const tbd = { ffblChampion: 'TBD', playoffMvp: 'TBD', regularSeasonBest: 'TBD', mlbMvp: 'TBD', mlbCyYoung: 'TBD', mlbRoy: 'TBD' };

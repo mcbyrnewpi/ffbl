@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
 import { HttpError } from '@/server/http';
-import { makeLeagueSettings, makeManager, makePick, makePlayer, makeTeam } from '@/server/test/factories';
+import { makeLeagueSettings, makeManager, makePick, makePlayer, makeProspect, makeTeam } from '@/server/test/factories';
 import { approveTrade, declineTrade, proposeTrade, type Actor } from './engine';
 
 // A small league: three teams, each with a primary manager, two players and a pick.
@@ -106,15 +106,16 @@ describe('approveTrade', () => {
   });
 
   it('applies every team\'s corresponding moves at execution and unlocks them', async () => {
+    const prospect = (await makeProspect({ teamId: B.teamId })).id;
     const trade = await proposeTrade(A, {
       initiatingTeamId: A.teamId,
       assets: [swap(B, pB, A)],
       correspondingMoves: { drops: [pA2], levelChanges: [], statusChanges: [] },
     });
-    await approveTrade(B, { tradeId: trade.id, correspondingMoves: { drops: [], levelChanges: [{ playerId: pB2, newLevel: 'AAA' }], statusChanges: [] } });
+    await approveTrade(B, { tradeId: trade.id, correspondingMoves: { drops: [], levelChanges: [{ playerId: prospect, newLevel: 'AAA' }], statusChanges: [] } });
 
     const dropped = await prisma.player.findUniqueOrThrow({ where: { id: pA2 } });
-    const moved = await prisma.player.findUniqueOrThrow({ where: { id: pB2 } });
+    const moved = await prisma.player.findUniqueOrThrow({ where: { id: prospect } });
     expect(dropped.teamId).toBeNull();
     expect(moved.level).toBe('AAA');
     expect(await lockedPlayers()).toEqual([]);
@@ -213,5 +214,72 @@ describe('counter offers', () => {
     await rejects(proposeTrade(C, { initiatingTeamId: C.teamId, assets: [swap(C, pC, A)], counteringTradeId: original.id }), 403);
     await declineTrade(B, { tradeId: original.id });
     await rejects(proposeTrade(B, { initiatingTeamId: B.teamId, assets: [swap(B, pB, A)], counteringTradeId: original.id }), 409);
+  });
+});
+
+// The rules themselves are covered in moves.test.ts; these check the engine applies them.
+describe('corresponding move rules (S2)', () => {
+  const none = { drops: [], levelChanges: [], statusChanges: [] };
+
+  it("refuses a rival's player at propose and at approve, and records nothing", async () => {
+    const assets = [swap(A, pA, B), swap(B, pB, A)];
+    await rejects(proposeTrade(A, { initiatingTeamId: A.teamId, assets, correspondingMoves: { ...none, drops: [pC] } }), 400);
+    expect(await prisma.trade.count()).toBe(0);
+
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets });
+    await rejects(approveTrade(B, { tradeId: trade.id, correspondingMoves: { ...none, drops: [pC] } }), 400);
+    const approval = await prisma.tradeApproval.findFirstOrThrow({ where: { tradeId: trade.id, teamId: B.teamId } });
+    expect(approval.status).toBe('PENDING');
+    expect((await prisma.player.findUniqueOrThrow({ where: { id: pC } })).teamId).toBe(C.teamId);
+  });
+
+  it('refuses a bad move on a partial approval, not only on the final one', async () => {
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B), swap(B, pB, C), swap(C, pC, A)] });
+    await rejects(approveTrade(B, { tradeId: trade.id, correspondingMoves: { ...none, drops: [pA2] } }), 400);
+  });
+
+  it('refuses a move on an outgoing or an incoming player', async () => {
+    const assets = [swap(A, pA, B), swap(B, pB, A)];
+    await rejects(proposeTrade(A, { initiatingTeamId: A.teamId, assets, correspondingMoves: { ...none, drops: [pA] } }), 400);
+    await rejects(proposeTrade(A, { initiatingTeamId: A.teamId, assets, correspondingMoves: { ...none, drops: [pB] } }), 400);
+  });
+
+  it('re-checks moves stored on a pending offer at execution, and changes nothing if one is bad', async () => {
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B), swap(B, pB, A)] });
+    // As an offer made before these rules existed could look.
+    await prisma.tradeApproval.updateMany({ where: { tradeId: trade.id, teamId: A.teamId }, data: { correspondingMoves: { ...none, drops: [pC] } } });
+
+    const err = await approveTrade(B, { tradeId: trade.id }).then(() => null, (e) => e);
+
+    expect(err).toMatchObject({ status: 409 });
+    expect(err.message).toContain('Bridge Four');
+    expect((await prisma.trade.findUniqueOrThrow({ where: { id: trade.id } })).status).toBe('PENDING');
+    expect((await prisma.player.findUniqueOrThrow({ where: { id: pC } })).teamId).toBe(C.teamId);
+    expect((await prisma.player.findUniqueOrThrow({ where: { id: pA } })).teamId).toBe(A.teamId);
+  });
+
+  it('sets the 60-day IL unlock date at execution, and logs the right transaction types', async () => {
+    const back = (await makePlayer({ teamId: B.teamId, status: 'IL_60', il60UnlockDate: new Date(Date.now() - 1000) })).id;
+    const trade = await proposeTrade(A, {
+      initiatingTeamId: A.teamId,
+      assets: [swap(A, pA, B)],
+      correspondingMoves: { ...none, statusChanges: [{ playerId: pA2, newStatus: 'IL_60' }] },
+    });
+    const now = new Date();
+    await approveTrade(B, { tradeId: trade.id, correspondingMoves: { ...none, statusChanges: [{ playerId: back, newStatus: 'ACTIVE' }] } }, now);
+
+    const placed = await prisma.player.findUniqueOrThrow({ where: { id: pA2 } });
+    expect(placed.status).toBe('IL_60');
+    expect(placed.il60UnlockDate?.getTime()).toBe(now.getTime() + 60 * 24 * 60 * 60 * 1000);
+    expect(await prisma.player.findUniqueOrThrow({ where: { id: back } })).toMatchObject({ status: 'ACTIVE', il60UnlockDate: null });
+    const types = await prisma.transaction.findMany({ where: { playerId: { in: [pA2, back] } }, select: { type: true } });
+    expect(types.map((t) => t.type).sort()).toEqual(['ACTIVATE_FROM_IL_60', 'PLACE_ON_IL_60']);
+  });
+
+  it('dropping a player from the 60-day IL clears his unlock date', async () => {
+    const hurt = (await makePlayer({ teamId: A.teamId, status: 'IL_60', il60UnlockDate: new Date(Date.now() + 1_000_000) })).id;
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B)], correspondingMoves: { ...none, drops: [hurt] } });
+    await approveTrade(B, { tradeId: trade.id });
+    expect(await prisma.player.findUniqueOrThrow({ where: { id: hurt } })).toMatchObject({ teamId: null, il60UnlockDate: null });
   });
 });
