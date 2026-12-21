@@ -460,12 +460,14 @@ describe('execution checks', () => {
     await rejects(approveTrade(B, { tradeId: trade.id }), 409);
   });
 
-  it('refuses a trade that leaves a team over a limit, naming the team, and changes nothing (R2)', async () => {
-    await makeLeagueSettings({ mlbLimit: 2 });
-    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B)] });
-    expect(await message(approveTrade(B, { tradeId: trade.id }))).toBe('Bullet Club would be over a roster limit: MLB is over its limit (3/2).');
+  it('refuses a trade that leaves another team over a limit, naming the team, and changes nothing (R2)', async () => {
+    await makeLeagueSettings({ mlbLimit: 3 });
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(B, pB, A)] });
+    // Bridge Four fills its last MLB spot after proposing.
+    await makePlayer({ teamId: A.teamId });
+    expect(await message(approveTrade(B, { tradeId: trade.id }))).toBe('Bridge Four would be over a roster limit: MLB is over its limit (4/3).');
     expect((await tradeRow(trade.id)).status).toBe('PENDING');
-    expect((await prisma.player.findUniqueOrThrow({ where: { id: pA } })).teamId).toBe(A.teamId);
+    expect((await prisma.player.findUniqueOrThrow({ where: { id: pB } })).teamId).toBe(B.teamId);
   });
 
   it('counts the 60-day IL limit when the league has one (R2)', async () => {
@@ -530,5 +532,117 @@ describe('expiry (T6)', () => {
       expect(await message(attempt)).toBe('This offer has expired.');
     }
     expect((await tradeRow(id)).cancelReason).toBeNull();
+  });
+});
+
+describe('incoming players and placements (4e)', () => {
+  const NO_MOVES = { drops: [], levelChanges: [], statusChanges: [] };
+  /** Career numbers that rule a player out of every minor league level. */
+  const veteranData = {
+    currentTeam: { id: 147, name: 'New York Yankees' },
+    stats: [{ type: { displayName: 'career' }, group: { displayName: 'hitting' }, splits: [{ stat: { atBats: 5000, gamesPlayed: 1400 } }] }],
+  };
+  const levelOf = async (id: string) => (await prisma.player.findUniqueOrThrow({ where: { id } })).level;
+  /** Sorted: rows written in one transaction share a timestamp, so their order is unknown. */
+  const types = async (playerId: string) => (await prisma.transaction.findMany({ where: { playerId } })).map((t) => t.type).sort();
+
+  it('places an incoming player at the chosen level, logged as PLACE, never a promotion or demotion', async () => {
+    const prospect = (await makeProspect({ teamId: B.teamId, level: 'AAA' })).id;
+    const trade = await proposeTrade(A, {
+      initiatingTeamId: A.teamId,
+      assets: [swap(B, prospect, A)],
+      correspondingMoves: { ...NO_MOVES, placements: [{ playerId: prospect, level: 'AA' }] },
+    });
+
+    expect(await lockedPlayers()).toEqual([]);
+    expect((await approveTrade(B, { tradeId: trade.id })).executed).toBe(true);
+
+    expect(await levelOf(prospect)).toBe('AA');
+    expect(await types(prospect)).toEqual(['PLACE', 'TRADE']);
+  });
+
+  it('logs nothing extra when the placement keeps his level', async () => {
+    const prospect = (await makeProspect({ teamId: B.teamId, level: 'AAA' })).id;
+    const trade = await proposeTrade(A, {
+      initiatingTeamId: A.teamId,
+      assets: [swap(B, prospect, A)],
+      correspondingMoves: { ...NO_MOVES, placements: [{ playerId: prospect, level: 'AAA' }] },
+    });
+    await approveTrade(B, { tradeId: trade.id });
+    expect(await types(prospect)).toEqual(['TRADE']);
+  });
+
+  it("the receiving team places its incoming players when it approves", async () => {
+    const prospect = (await makeProspect({ teamId: A.teamId, level: 'AAA' })).id;
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, prospect, B)] });
+    await approveTrade(B, { tradeId: trade.id, correspondingMoves: { ...NO_MOVES, placements: [{ playerId: prospect, level: 'A' }] } });
+    expect(await levelOf(prospect)).toBe('A');
+  });
+
+  it('refuses an incoming player who can no longer stay at his level and has no placement', async () => {
+    const vet = (await makeProspect({ teamId: A.teamId, level: 'AAA', mlbRawData: veteranData })).id;
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, vet, B)] });
+
+    expect(await message(approveTrade(B, { tradeId: trade.id }))).toMatch(/can't stay at AAA: .* Choose another level for him/);
+    expect((await approveTrade(B, { tradeId: trade.id, correspondingMoves: { ...NO_MOVES, placements: [{ playerId: vet, level: 'MLB' }] } })).executed).toBe(true);
+    expect(await levelOf(vet)).toBe('MLB');
+  });
+
+  it('re-checks a placement at execution, and changes nothing if it is no longer legal', async () => {
+    const prospect = (await makeProspect({ teamId: B.teamId, level: 'AAA' })).id;
+    const trade = await proposeTrade(A, {
+      initiatingTeamId: A.teamId,
+      assets: [swap(B, prospect, A)],
+      correspondingMoves: { ...NO_MOVES, placements: [{ playerId: prospect, level: 'AA' }] },
+    });
+    await prisma.player.update({ where: { id: prospect }, data: { mlbRawData: veteranData } });
+
+    expect(await message(approveTrade(B, { tradeId: trade.id }))).toMatch(/Bridge Four's corresponding moves are no longer legal.*can't be placed at AA/);
+    expect((await prisma.player.findUniqueOrThrow({ where: { id: prospect } })).teamId).toBe(B.teamId);
+  });
+
+  it('activates an NA player with no level at the chosen level, logging the placement and the activation', async () => {
+    const stash = (await makeProspect({ teamId: B.teamId, level: null, status: 'NA' })).id;
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B)] });
+    await approveTrade(B, {
+      tradeId: trade.id,
+      correspondingMoves: { ...NO_MOVES, levelChanges: [{ playerId: stash, newLevel: 'AAA' }], statusChanges: [{ playerId: stash, newStatus: 'ACTIVE' }] },
+    });
+    expect(await prisma.player.findUniqueOrThrow({ where: { id: stash } })).toMatchObject({ level: 'AAA', status: 'ACTIVE' });
+    expect(await types(stash)).toEqual(['ACTIVATE_FROM_NA', 'PLACE']);
+  });
+});
+
+describe('roster limits at propose and approve (4e)', () => {
+  const NO_MOVES = { drops: [], levelChanges: [], statusChanges: [] };
+  let incoming: string[];
+
+  beforeEach(async () => {
+    await makeLeagueSettings({ aaaLimit: 2 });
+    await makeProspect({ teamId: A.teamId, level: 'AAA' });
+    incoming = [(await makeProspect({ teamId: B.teamId, level: 'AAA' })).id, (await makeProspect({ teamId: B.teamId, level: 'AAA' })).id];
+  });
+  const assets = () => incoming.map((id) => swap(B, id, A));
+
+  it('refuses a proposal that would put the proposer over a limit, counting placements', async () => {
+    expect(await message(proposeTrade(A, { initiatingTeamId: A.teamId, assets: assets() }))).toBe(
+      'After this trade your roster would be over a limit: AAA is over its limit (3/2). Add corresponding moves to make room.',
+    );
+    const placed = { ...NO_MOVES, placements: [{ playerId: incoming[1], level: 'AA' as const }] };
+    expect((await proposeTrade(A, { initiatingTeamId: A.teamId, assets: assets(), correspondingMoves: placed })).status).toBe('PENDING');
+  });
+
+  it('refuses an approval that would put the approver over a limit, and records nothing', async () => {
+    const trade = await proposeTrade(B, { initiatingTeamId: B.teamId, assets: [swap(B, pB, A)] });
+    await makePlayer({ teamId: A.teamId, level: 'MLB' });
+    await makeLeagueSettings({ aaaLimit: 2, mlbLimit: 3 });
+    expect(await message(approveTrade(A, { tradeId: trade.id }))).toMatch(/your roster would be over a limit: MLB is over its limit \(4\/3\)/);
+    expect((await prisma.tradeApproval.findFirstOrThrow({ where: { tradeId: trade.id, teamId: A.teamId } })).status).toBe('PENDING');
+    expect((await approveTrade(A, { tradeId: trade.id, correspondingMoves: { ...NO_MOVES, drops: [pA2] } })).executed).toBe(true);
+  });
+
+  it('does not check limits when the league has them switched off', async () => {
+    await makeLeagueSettings({ enforceRosterLimits: false });
+    expect((await proposeTrade(A, { initiatingTeamId: A.teamId, assets: assets() })).status).toBe('PENDING');
   });
 });

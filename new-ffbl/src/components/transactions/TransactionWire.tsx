@@ -80,6 +80,7 @@ export default function TransactionWire({ teamId }: { teamId?: string }) {
       case 'DROP': return 'border-red-500 bg-red-50 text-red-900';
       case 'TRADE': return 'border-blue-500 bg-blue-50 text-blue-900';
       case 'PROMOTE': 
+      case 'PLACE':
       case 'DEMOTE': return 'border-amber-500 bg-amber-50 text-amber-900';
       case 'PLACE_ON_IL':
       case 'PLACE_ON_IL_60': return 'border-purple-500 bg-purple-50 text-purple-900';

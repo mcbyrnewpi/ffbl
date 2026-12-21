@@ -12,7 +12,8 @@ export default async function RecentTransactionsWidget() {
 
   const getIcon = (type: string) => {
     if (type === 'ADD' || type === 'PROMOTE' || type.includes('ACTIVATE')) return <Plus size={14} className="text-emerald-500" />;
-    if (type === 'DROP' || type === 'DEMOTE' || type.includes('PLACE')) return <Minus size={14} className="text-red-500" />;
+    // PLACE_ON_* lists only: a plain PLACE (an incoming player's first level) is neither.
+    if (type === 'DROP' || type === 'DEMOTE' || type.startsWith('PLACE_ON')) return <Minus size={14} className="text-red-500" />;
     if (type === 'TRADE') return <ArrowRightLeft size={14} className="text-blue-500" />;
     return <Activity size={14} className="text-slate-500" />;
   };
@@ -30,6 +31,7 @@ export default async function RecentTransactionsWidget() {
         case 'DROP': actionText = `Dropped from roster`; break;
         case 'PROMOTE': actionText = `Promoted to higher level`; break;
         case 'DEMOTE': actionText = `Demoted to lower level`; break;
+        case 'PLACE': actionText = `Placed at a level`; break;
         case 'PLACE_ON_IL': actionText = `Placed on the Injured List`; break;
         case 'ACTIVATE_FROM_IL': actionText = `Activated from the Injured List`; break;
         case 'PLACE_ON_IL_60': actionText = `Placed on the 60-Day IL`; break;

@@ -125,3 +125,19 @@ export function checkLevelEligibility(facts: EligibilityFacts, level: string, as
   const pitching = checkPitching(facts, L, 'AAA');
   return pitching.ok ? OK : failAAA(pitching.reason);
 }
+
+export type Level = 'MLB' | MinorLevel;
+export type LevelOption = { level: Level; ok: true } | { level: Level; ok: false; reason: string };
+
+export const LEVELS: readonly Level[] = ['MLB', 'AAA', 'AA', 'A'];
+
+/**
+ * Every level, highest first, with whether the player may go there on `asOf` and why not.
+ * Level menus show the refused ones disabled with the reason, rather than hiding them.
+ */
+export function levelOptions(facts: EligibilityFacts, asOf: Date): LevelOption[] {
+  return LEVELS.map((level) => {
+    const result = checkLevelEligibility(facts, level, asOf);
+    return result.ok ? { level, ok: true } : { level, ok: false, reason: result.reason };
+  });
+}

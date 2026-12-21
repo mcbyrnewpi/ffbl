@@ -5,20 +5,28 @@
 // Step 4d.1 moved this out of the routes with the same behaviour, apart from the lock
 // fixes (T1–T4). 4d.2 added the corresponding-move rules (S2, see moves.ts)
 // and one live commitment per asset (T7, see commitments.ts). 4d.3 made actions run one at
-// a time and expire overdue offers (T5, T6, see transaction.ts).
+// a time and expire overdue offers (T5, T6, see transaction.ts). 4e added a level for each
+// incoming player (placements, R5) and checks each team's own limits when it commits.
 import { ApprovalStatus, Prisma, TradeCancelReason, TradeStatus } from '@prisma/client';
 import { badRequest, conflict, forbidden, notFound } from '@/server/http';
 import { checkLimits, countRoster } from '@/server/roster/limits';
 import { assertNotCommitted, assertOwned, cancelConflictingTrades } from './commitments';
 import { recomputeLocks, tradeLockIds } from './locks';
-import { applyMoves, findMoveProblem } from './moves';
-import { movePlayerIds, readStoredMoves, type CorrespondingMoves, type TradeAssetInput } from './schemas';
+import { applyMoves, applyPlacements, findMoveProblem } from './moves';
+import { projectRoster } from './projection';
+import {
+  movePlayerIds,
+  readStoredMoves,
+  type CorrespondingMoves,
+  type CorrespondingMovesInput,
+  type TradeAssetInput,
+} from './schemas';
 import { tradeTransaction } from './transaction';
 
 /** Who is acting: the signed-in user and their team (routes check primary-manager status). */
 export type Actor = { userId: string; teamId: string };
 
-type Moves = CorrespondingMoves | null | undefined;
+type Moves = CorrespondingMovesInput | null | undefined;
 
 export type ProposeInput = {
   initiatingTeamId: string;
@@ -32,8 +40,28 @@ export type ProposeInput = {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Store moves as SQL NULL when there are none, never JSON null. */
-const movesJson = (moves: Moves) =>
-  moves && movePlayerIds(moves).length > 0 ? (moves as Prisma.InputJsonValue) : Prisma.DbNull;
+const movesJson = (moves: CorrespondingMoves) =>
+  movePlayerIds(moves).length > 0 || moves.placements.length > 0 ? (moves as Prisma.InputJsonValue) : Prisma.DbNull;
+
+type AssetSides = Pick<TradeAssetInput, 'fromTeamId' | 'toTeamId' | 'playerId'>;
+const playersTo = (assets: AssetSides[], teamId: string) => assets.flatMap((a) => (a.toTeamId === teamId && a.playerId ? [a.playerId] : []));
+const playersFrom = (assets: AssetSides[], teamId: string) => assets.flatMap((a) => (a.fromTeamId === teamId && a.playerId ? [a.playerId] : []));
+
+/**
+ * The acting team's own roster after the trade and its moves, against the limits. Checked
+ * when a team commits, so it hears about it then. Other teams' rosters can change while an
+ * offer waits, so execution checks every team again.
+ */
+async function findLimitProblem(tx: Prisma.TransactionClient, teamId: string, moves: CorrespondingMoves, assets: AssetSides[]) {
+  const settings = await tx.leagueSettings.findUnique({ where: { id: 1 } });
+  if (!settings?.enforceRosterLimits) return null;
+  const select = { id: true, level: true, status: true } as const;
+  const roster = await tx.player.findMany({ where: { teamId }, select });
+  const incoming = await tx.player.findMany({ where: { id: { in: playersTo(assets, teamId) } }, select });
+  const after = projectRoster({ roster, incoming, outgoingIds: playersFrom(assets, teamId), moves });
+  const over = checkLimits(countRoster(after), settings);
+  return over.length ? `After this trade your roster would be over a limit: ${over.join(' ')} Add corresponding moves to make room.` : null;
+}
 
 /** Display name only, never the email: processed trades are public. */
 async function actorName(tx: Prisma.TransactionClient, userId: string) {
@@ -85,7 +113,8 @@ async function nameSnapshots(
 // ---------------------------------------------------------------------------------
 
 export async function proposeTrade(actor: Actor, input: ProposeInput, now: Date = new Date()) {
-  const { initiatingTeamId, assets, correspondingMoves, counteringTradeId } = input;
+  const { initiatingTeamId, assets, counteringTradeId } = input;
+  const correspondingMoves = readStoredMoves(input.correspondingMoves);
   if (actor.teamId !== initiatingTeamId) throw forbidden('You can only propose trades for your own team.');
   if (!assets.some((a) => a.fromTeamId === initiatingTeamId || a.toTeamId === initiatingTeamId)) {
     throw badRequest('The proposing team must be part of the trade.');
@@ -100,7 +129,7 @@ export async function proposeTrade(actor: Actor, input: ProposeInput, now: Date 
     await assertBeforeDeadline(tx, now, 'The FFBL trade deadline has passed. No new trades can be proposed at this time.');
     const proposerName = await actorName(tx, actor.userId);
     const touched = { playerIds: new Set(playerIds), pickIds: new Set(pickIds) };
-    for (const id of movePlayerIds(correspondingMoves ?? { drops: [], levelChanges: [], statusChanges: [] })) touched.playerIds.add(id);
+    for (const id of movePlayerIds(correspondingMoves)) touched.playerIds.add(id);
 
     // Every team needs a primary manager to answer.
     const managers = await tx.user.findMany({
@@ -117,12 +146,14 @@ export async function proposeTrade(actor: Actor, input: ProposeInput, now: Date 
     }
 
     await assertOwned(tx, assets);
-    const moveProblem = await findMoveProblem(tx, {
-      teamId: initiatingTeamId,
-      moves: readStoredMoves(correspondingMoves),
-      tradedPlayerIds: new Set(playerIds),
-      now,
-    });
+    const moveProblem =
+      (await findMoveProblem(tx, {
+        teamId: initiatingTeamId,
+        moves: correspondingMoves,
+        tradedPlayerIds: new Set(playerIds),
+        incomingPlayerIds: playersTo(assets, initiatingTeamId),
+        now,
+      })) ?? (await findLimitProblem(tx, initiatingTeamId, correspondingMoves, assets));
     if (moveProblem) throw badRequest(moveProblem);
 
     // A counter closes the original as COUNTERED and records it as the countering
@@ -153,7 +184,7 @@ export async function proposeTrade(actor: Actor, input: ProposeInput, now: Date 
     }
 
     // After a counter closes its original, so the original's own assets are free again.
-    const proposerMoveIds = movePlayerIds(readStoredMoves(correspondingMoves));
+    const proposerMoveIds = movePlayerIds(correspondingMoves);
     await assertNotCommitted(tx, { actingTeamId: initiatingTeamId, playerIds: [...playerIds, ...proposerMoveIds], pickIds, now });
 
     const snapshots = await nameSnapshots(tx, assets);
@@ -220,7 +251,8 @@ export async function approveTrade(
   input: { tradeId: string; correspondingMoves?: Moves },
   now: Date = new Date(),
 ): Promise<{ status: string; executed: boolean }> {
-  const { tradeId, correspondingMoves } = input;
+  const { tradeId } = input;
+  const ownMoves = readStoredMoves(input.correspondingMoves);
 
   return tradeTransaction(now, async (tx) => {
     await assertBeforeDeadline(tx, now, 'The FFBL trade deadline has passed. Pending trades can no longer be approved.');
@@ -234,8 +266,14 @@ export async function approveTrade(
     if (approval.status === ApprovalStatus.APPROVED) throw conflict('Your team has already approved this trade.');
 
     const tradedPlayerIds = new Set(trade.assets.flatMap((a) => (a.playerId ? [a.playerId] : [])));
-    const ownMoves = readStoredMoves(correspondingMoves);
-    const ownProblem = await findMoveProblem(tx, { teamId: actor.teamId, moves: ownMoves, tradedPlayerIds, now });
+    const ownProblem =
+      (await findMoveProblem(tx, {
+        teamId: actor.teamId,
+        moves: ownMoves,
+        tradedPlayerIds,
+        incomingPlayerIds: playersTo(trade.assets, actor.teamId),
+        now,
+      })) ?? (await findLimitProblem(tx, actor.teamId, ownMoves, trade.assets));
     if (ownProblem) throw badRequest(ownProblem);
 
     // Approving commits this team's side: it must still own it and not have promised it elsewhere.
@@ -254,11 +292,11 @@ export async function approveTrade(
         decidedByUserId: actor.userId,
         decidedByName: await actorName(tx, actor.userId),
         respondedAt: now,
-        correspondingMoves: movesJson(correspondingMoves),
+        correspondingMoves: movesJson(ownMoves),
       },
     });
 
-    const touched = tradeLockIds(trade, [correspondingMoves]);
+    const touched = tradeLockIds(trade, [ownMoves]);
     const released = await cancelConflictingTrades(tx, { ...committing, teamId: actor.teamId, exceptTradeId: trade.id, now });
     released.playerIds.forEach((id) => touched.playerIds.add(id));
     released.pickIds.forEach((id) => touched.pickIds.add(id));
@@ -281,7 +319,7 @@ export async function approveTrade(
     }));
     for (const { teamId, moves } of teamMoves) {
       if (teamId === actor.teamId) continue;
-      const problem = await findMoveProblem(tx, { teamId, moves, tradedPlayerIds, now });
+      const problem = await findMoveProblem(tx, { teamId, moves, tradedPlayerIds, incomingPlayerIds: playersTo(trade.assets, teamId), now });
       if (problem) {
         const team = await tx.team.findUnique({ where: { id: teamId }, select: { name: true } });
         throw conflict(`${team?.name ?? 'Another team'}'s corresponding moves are no longer legal, so the trade can't go through: ${problem}`);
@@ -319,6 +357,9 @@ export async function approveTrade(
         });
       }
     }
+
+    // Each team's incoming players go to the levels it chose, now they're on its roster.
+    for (const { teamId, moves } of teamMoves) await applyPlacements(tx, teamId, moves);
 
     // C. Close the trade, then release its locks (other live trades may still hold some).
     await tx.trade.update({ where: { id: trade.id }, data: { status: TradeStatus.PROCESSED, closedAt: now } });

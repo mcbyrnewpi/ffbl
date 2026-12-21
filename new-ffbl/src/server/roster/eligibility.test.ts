@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkLevelEligibility } from './eligibility';
+import { checkLevelEligibility, levelOptions } from './eligibility';
 import type { CareerStats, CurrentTeam, EligibilityFacts } from './stats';
 
 const ASOF = new Date('2026-04-01T16:00:00Z'); // noon Eastern
@@ -134,5 +134,28 @@ describe('Triple-A failure reasons', () => {
   it('explains pitching failures the same way', () => {
     const r = reason(player(25, { inningsPitched: 300, pitchingGames: 50, gamesStarted: 50 }, { currentTeam: WINTER }), 'AAA');
     expect(r).toMatch(/250 career MLB innings.*winter ball/);
+  });
+});
+
+describe('levelOptions', () => {
+  it('lists every level, highest first, each with whether it is allowed', () => {
+    expect(levelOptions(player(20), ASOF)).toEqual([
+      { level: 'MLB', ok: true },
+      { level: 'AAA', ok: true },
+      { level: 'AA', ok: true },
+      { level: 'A', ok: true },
+    ]);
+  });
+
+  it('gives the reason for each level that is not allowed', () => {
+    const options = levelOptions(player(23), ASOF);
+    expect(options.map((o) => o.ok)).toEqual([true, true, true, false]);
+    expect(options[3]).toEqual({ level: 'A', ok: false, reason: expect.stringMatching(/Single-A age limit/) });
+  });
+
+  it('allows only MLB for an unlinked player, saying to link him first', () => {
+    const options = levelOptions(player(20, {}, { hasMlbId: false, hasMlbData: false }), ASOF);
+    expect(options.filter((o) => o.ok).map((o) => o.level)).toEqual(['MLB']);
+    expect(options[1]).toMatchObject({ ok: false, reason: expect.stringMatching(/Link the player first/) });
   });
 });

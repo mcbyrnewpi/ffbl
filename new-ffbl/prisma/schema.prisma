@@ -675,6 +675,8 @@ enum TransType {
   DRAFT
   PROMOTE
   DEMOTE
+  // A traded or unplaced player given his first level. Never a promotion or demotion (R4).
+  PLACE
   PLACE_ON_IL
   ACTIVATE_FROM_IL
   PLACE_ON_IL_60

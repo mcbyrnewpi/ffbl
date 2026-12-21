@@ -6,13 +6,22 @@ const id = z.string().min(1);
 export const LevelSchema = z.enum(['MLB', 'AAA', 'AA', 'A']);
 export const StatusSchema = z.enum(['ACTIVE', 'IL', 'IL_60', 'NA']);
 
-/** Moves a team commits to so the trade leaves its roster legal (escrow). */
+/**
+ * Moves a team commits to so the trade leaves its roster legal (escrow). Drops, level
+ * changes and status changes are on the team's own players; placements give a level
+ * to the players it receives in the trade.
+ */
 export const CorrespondingMovesSchema = z.object({
   drops: z.array(id).default([]),
   levelChanges: z.array(z.object({ playerId: id, newLevel: LevelSchema })).default([]),
   statusChanges: z.array(z.object({ playerId: id, newStatus: StatusSchema })).default([]),
+  placements: z.array(z.object({ playerId: id, level: LevelSchema })).default([]),
 });
 export type CorrespondingMoves = z.infer<typeof CorrespondingMovesSchema>;
+/** As sent by a client: every list is optional. */
+export type CorrespondingMovesInput = z.input<typeof CorrespondingMovesSchema>;
+
+export const NO_MOVES: CorrespondingMoves = { drops: [], levelChanges: [], statusChanges: [], placements: [] };
 
 const MaybeMoves = CorrespondingMovesSchema.nullish();
 
@@ -45,10 +54,13 @@ export const DeclineBodySchema = z.object({ tradeId: id });
 /** Read stored moves leniently: old rows hold JSON null or partial objects. */
 export function readStoredMoves(value: unknown): CorrespondingMoves {
   const parsed = CorrespondingMovesSchema.safeParse(value ?? {});
-  return parsed.success ? parsed.data : { drops: [], levelChanges: [], statusChanges: [] };
+  return parsed.success ? parsed.data : NO_MOVES;
 }
 
-/** Every player a set of moves touches. */
+/**
+ * Every player of the team's own that the moves touch. Placements are left out: they're
+ * on players the team doesn't own yet, so they never lock or commit anyone.
+ */
 export function movePlayerIds(moves: CorrespondingMoves): string[] {
   return [...moves.drops, ...moves.levelChanges.map((c) => c.playerId), ...moves.statusChanges.map((c) => c.playerId)];
 }
