@@ -390,6 +390,7 @@ export default function TradeBuilder({ initialTeams, initialPlayers, initialPick
           teamId={CURRENT_USER_TEAM_ID}
           tradeAssets={formattedAssetsForModal}
           settings={leagueSettings}
+          mode="propose"
           counteringTradeId={initialCounterTrade?.id}
         />
       </>

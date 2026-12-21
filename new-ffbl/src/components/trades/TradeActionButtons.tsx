@@ -51,18 +51,17 @@ export default function TradeActionButtons({
   ) : null;
   const disabledStyle = 'disabled:opacity-50 disabled:cursor-not-allowed';
 
-  // Intercept the approval click to check roster limits first
+  // The moves window doubles as the confirmation when there are levels to choose or room
+  // to make; otherwise a plain confirm.
   const handleApproveClick = async () => {
-    if (!window.confirm(`Are you sure you want to approve this trade?`)) return;
-    
     setIsLoading(true);
     const needsMoves = await checkNeedsCorrespondingMoves(teamId, tradeAssets, settings);
-    
+    setIsLoading(false);
+
     if (needsMoves) {
-      setIsLoading(false);
-      setIsModalOpen(true); // Open the modal to force drops
-    } else {
-      executeApproval(null); // Roster is fine, execute instantly
+      setIsModalOpen(true);
+    } else if (window.confirm('Are you sure you want to approve this trade?')) {
+      executeApproval(null);
     }
   };
 
@@ -185,6 +184,7 @@ export default function TradeActionButtons({
         teamId={teamId}
         tradeAssets={tradeAssets}
         settings={settings}
+        mode="approve"
       />
     </>
   );
