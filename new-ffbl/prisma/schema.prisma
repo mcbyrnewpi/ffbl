@@ -637,6 +637,9 @@ enum TradeCancelReason {
   DECLINED
   WITHDRAWN
   COUNTERED
+  // Automatic: a team committed one of this offer's assets to another trade.
+  // cancelledByTeam is the team that committed it.
+  ASSET_UNAVAILABLE
 }
 
 enum ApprovalStatus {

@@ -6,7 +6,7 @@
 //   team's approval carrying that move is recorded.
 //
 // Teams that haven't approved keep their assets free, so execution must re-check
-// ownership (PLAN T6). Recomputing instead of setting and clearing by hand is what
+// ownership (PLAN T6). commitments.ts keeps an asset from being held by two trades. Recomputing instead of setting and clearing by hand is what
 // removes T1–T4: nothing can be left locked, or unlocked while another trade holds it.
 import type { Prisma } from '@prisma/client';
 import { movePlayerIds, readStoredMoves } from './schemas';
@@ -44,11 +44,19 @@ export function computeLocks(trades: LockTrade[], now: Date): { players: Set<str
 }
 
 const lockTradeSelect = {
+  id: true,
   status: true,
   expiresAt: true,
   assets: { select: { fromTeamId: true, playerId: true, draftPickId: true } },
   approvals: { select: { teamId: true, status: true, correspondingMoves: true } },
 } satisfies Prisma.TradeSelect;
+
+/** Every live trade, with what the lock rule needs. A handful in a 16-team league. */
+export const loadLiveTrades = (tx: Prisma.TransactionClient, now: Date) =>
+  tx.trade.findMany({
+    where: { status: 'PENDING', OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+    select: lockTradeSelect,
+  });
 
 /**
  * Refresh `isTradeLocked` for the given players and picks from every live trade.
@@ -64,12 +72,8 @@ export async function recomputeLocks(
   if (playerIds.length === 0 && pickIds.length === 0) return;
 
   // A player can be held by a trade as an asset or as a corresponding move. Moves live
-  // in JSON, so load every live trade's approvals (a handful in a 16-team league).
-  const liveTrades = await tx.trade.findMany({
-    where: { status: 'PENDING', OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
-    select: lockTradeSelect,
-  });
-  const locked = computeLocks(liveTrades, now);
+  // in JSON, so load every live trade's approvals.
+  const locked = computeLocks(await loadLiveTrades(tx, now), now);
 
   const lockedPlayers = playerIds.filter((id) => locked.players.has(id));
   const freePlayers = playerIds.filter((id) => !locked.players.has(id));

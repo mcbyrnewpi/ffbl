@@ -3,12 +3,14 @@
 // everything it touched (see locks.ts), so no action sets or clears a lock by hand.
 //
 // Step 4d.1 moved this out of the routes with the same behaviour, apart from the lock
-// fixes (T1–T4). 4d.2 added the corresponding-move rules (S2, see moves.ts); locks being
-// enforced (T7) and execution integrity (T5, T6, R2) follow.
+// fixes (T1–T4). 4d.2 added the corresponding-move rules (S2, see moves.ts)
+// and one live commitment per asset (T7, see commitments.ts). Execution integrity (T5,
+// T6, R2) comes in 4d.3.
 import { ApprovalStatus, Prisma, TradeCancelReason, TradeStatus } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { badRequest, conflict, forbidden, notFound } from '@/server/http';
-import { recomputeLocks, tradeLockIds } from './locks';
+import { assertNotCommitted, assertOwned, cancelConflictingTrades } from './commitments';
+import { isLive, recomputeLocks, tradeLockIds } from './locks';
 import { applyMoves, findMoveProblem } from './moves';
 import { movePlayerIds, readStoredMoves, type CorrespondingMoves, type TradeAssetInput } from './schemas';
 
@@ -80,6 +82,7 @@ export async function proposeTrade(actor: Actor, input: ProposeInput, now: Date 
       }
     }
 
+    await assertOwned(tx, assets);
     const moveProblem = await findMoveProblem(tx, {
       teamId: initiatingTeamId,
       moves: readStoredMoves(correspondingMoves),
@@ -114,6 +117,10 @@ export async function proposeTrade(actor: Actor, input: ProposeInput, now: Date 
       originalIds.playerIds.forEach((id) => touched.playerIds.add(id));
       originalIds.pickIds.forEach((id) => touched.pickIds.add(id));
     }
+
+    // After a counter closes its original, so the original's own assets are free again.
+    const proposerMoveIds = movePlayerIds(readStoredMoves(correspondingMoves));
+    await assertNotCommitted(tx, { actingTeamId: initiatingTeamId, playerIds: [...playerIds, ...proposerMoveIds], pickIds, now });
 
     // Name snapshots, so old trades read as they happened.
     const players = await tx.player.findMany({ where: { id: { in: playerIds } }, select: { id: true, firstName: true, lastName: true } });
@@ -161,6 +168,17 @@ export async function proposeTrade(actor: Actor, input: ProposeInput, now: Date 
       }),
     });
 
+    const own = assets.filter((a) => a.fromTeamId === initiatingTeamId);
+    const released = await cancelConflictingTrades(tx, {
+      teamId: initiatingTeamId,
+      playerIds: [...own.flatMap((a) => (a.playerId ? [a.playerId] : [])), ...proposerMoveIds],
+      pickIds: own.flatMap((a) => (a.draftPickId ? [a.draftPickId] : [])),
+      exceptTradeId: trade.id,
+      now,
+    });
+    released.playerIds.forEach((id) => touched.playerIds.add(id));
+    released.pickIds.forEach((id) => touched.pickIds.add(id));
+
     await recomputeLocks(tx, touched, now);
     return tx.trade.findUniqueOrThrow({ where: { id: trade.id }, include: { assets: true, approvals: true } });
   });
@@ -183,6 +201,8 @@ export async function approveTrade(
     const trade = await tx.trade.findUnique({ where: { id: tradeId }, include: { approvals: true, assets: true } });
     if (!trade) throw notFound('Trade not found.');
     if (trade.status !== TradeStatus.PENDING) throw conflict(`Trade is already ${trade.status}.`);
+    // Its assets are free again once it expires, so they may be promised elsewhere by now.
+    if (!isLive(trade, now)) throw conflict('This offer has expired.');
 
     const approval = trade.approvals.find((a) => a.teamId === actor.teamId);
     if (!approval) throw forbidden('Your team is not part of this trade.');
@@ -192,6 +212,15 @@ export async function approveTrade(
     const ownMoves = readStoredMoves(correspondingMoves);
     const ownProblem = await findMoveProblem(tx, { teamId: actor.teamId, moves: ownMoves, tradedPlayerIds, now });
     if (ownProblem) throw badRequest(ownProblem);
+
+    // Approving commits this team's side: it must still own it and not have promised it elsewhere.
+    const ownAssets = trade.assets.filter((a) => a.fromTeamId === actor.teamId);
+    const committing = {
+      playerIds: [...ownAssets.flatMap((a) => (a.playerId ? [a.playerId] : [])), ...movePlayerIds(ownMoves)],
+      pickIds: ownAssets.flatMap((a) => (a.draftPickId ? [a.draftPickId] : [])),
+    };
+    await assertOwned(tx, ownAssets);
+    await assertNotCommitted(tx, { ...committing, actingTeamId: actor.teamId, exceptTradeId: trade.id, now });
 
     await tx.tradeApproval.update({
       where: { id: approval.id },
@@ -205,6 +234,9 @@ export async function approveTrade(
     });
 
     const touched = tradeLockIds(trade, [correspondingMoves]);
+    const released = await cancelConflictingTrades(tx, { ...committing, teamId: actor.teamId, exceptTradeId: trade.id, now });
+    released.playerIds.forEach((id) => touched.playerIds.add(id));
+    released.pickIds.forEach((id) => touched.pickIds.add(id));
     const allApproved = trade.approvals.every((a) => a.id === approval.id || a.status === ApprovalStatus.APPROVED);
     if (!allApproved) {
       await recomputeLocks(tx, touched, now);

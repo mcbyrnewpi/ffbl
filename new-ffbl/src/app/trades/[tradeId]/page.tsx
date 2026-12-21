@@ -21,7 +21,8 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
       assets: {
         include: { fromTeam: true, toTeam: true, player: true, draftPick: true }
       },
-      approvals: true 
+      approvals: true,
+      cancelledByTeam: { select: { name: true } }
     }
   });
 
@@ -86,6 +87,13 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
             aiAnalysis={trade.aiAnalysis} 
             tradeId={trade.id}
           />
+        )}
+
+        {trade.cancelReason === 'ASSET_UNAVAILABLE' && (
+          <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700">
+            <strong>Cancelled automatically:</strong> {trade.cancelledByTeam?.name ?? 'A team'} committed a player or
+            pick in this offer to another trade.
+          </p>
         )}
 
         <TradeSummary 

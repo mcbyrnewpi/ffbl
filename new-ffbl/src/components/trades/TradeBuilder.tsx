@@ -298,7 +298,13 @@ export default function TradeBuilder({ initialTeams, initialPlayers, initialPick
         }),
       });
 
-      if (!response.ok) throw new Error('Failed to propose trade');
+      if (!response.ok) {
+        // The server says why (an ineligible move, a player already in a pending trade).
+        const data = await response.json().catch(() => null);
+        alert(data?.error || 'Something went wrong proposing the trade.');
+        setIsSubmitting(false);
+        return;
+      }
       
       router.push('/trades?success=true');
     } catch (error) {
