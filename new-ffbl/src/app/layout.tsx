@@ -1,9 +1,11 @@
 import './globals.css';
 import SideNav from '@/components/layout/SideNav';
 import AuthProvider from '@/components/auth/AuthProvider';
+import { expireTradesAfterResponse } from '@/server/trades/expire-after';
 import { GoogleAnalytics } from '@next/third-parties/google';
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  expireTradesAfterResponse();
   return (
     <html lang="en">
       <body className="flex flex-col md:flex-row min-h-screen bg-slate-50 text-slate-900">

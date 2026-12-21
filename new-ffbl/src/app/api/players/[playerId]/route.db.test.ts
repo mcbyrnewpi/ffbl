@@ -75,3 +75,20 @@ describe('PATCH /api/players/[playerId] and pending trades (T7)', () => {
     expect((await patch(promised, { teamId: null })).status).toBe(200);
   });
 });
+
+describe('a roster move and a trade at the same moment', () => {
+  it('never leaves a promised player dropped', async () => {
+    for (let i = 0; i < 5; i++) {
+      await prisma.player.update({ where: { id: promised }, data: { teamId: A.teamId } });
+      const [trade, drop] = await Promise.allSettled([offer(), patch(promised, { teamId: null })]);
+      const { teamId } = await prisma.player.findUniqueOrThrow({ where: { id: promised } });
+      if (trade.status === 'fulfilled') {
+        expect(teamId).toBe(A.teamId);
+        await declineTrade(A, { tradeId: trade.value.id });
+      } else {
+        expect(teamId).toBeNull();
+      }
+      expect(drop.status).toBe('fulfilled');
+    }
+  });
+});

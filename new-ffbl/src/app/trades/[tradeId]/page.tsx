@@ -7,6 +7,8 @@ import TradeSummary from '@/components/trades/TradeSummary';
 import { UIAsset } from '@/components/trades/TradeBuilder';
 import TradeActionButtons from '@/components/trades/TradeActionButtons';
 import TradeMediaSection from '@/components/trades/TradeMediaSection';
+import { expireTradesAfterResponse } from '@/server/trades/expire-after';
+import { displayStatus, timeLeft } from '@/server/trades/expiry';
 
 export default async function TradeDetailsPage({ params }: { params: Promise<{ tradeId: string }> }) {
   const resolvedParams = await params;
@@ -29,6 +31,10 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
   // Pending and cancelled trades are visible only to the teams involved and the
   // commissioner. Everyone else gets a 404, which doesn't confirm the trade exists.
   if (!trade || !canViewTrade(viewer, trade)) notFound();
+
+  expireTradesAfterResponse();
+  const now = new Date();
+  const status = displayStatus(trade, now);
 
   const isInitiator = trade.initiatingTeamId === myTeamId;
   
@@ -69,9 +75,12 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
       <span className="text-xl font-bold text-slate-900">
         {isInitiator ? "Your Proposal" : `Offer from ${initiatorName}`}
       </span>
-      <span className={`text-sm px-3 py-1 rounded-full ml-4 uppercase tracking-wider font-bold ${statusColors[trade.status] || 'bg-slate-100 text-slate-700'}`}>
-        {trade.status}
+      <span className={`text-sm px-3 py-1 rounded-full ml-4 uppercase tracking-wider font-bold ${statusColors[status] || 'bg-slate-100 text-slate-700'}`}>
+        {status}
       </span>
+      {status === 'PENDING' && trade.expiresAt && (
+        <span className="text-sm font-medium text-slate-500">Expires in {timeLeft(trade.expiresAt, now)}</span>
+      )}
     </div>
   );
 
@@ -108,7 +117,7 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
               tradeAssets={trade.assets as any}
               settings={settings}
               isInitiator={isInitiator}
-              status={trade.status} 
+              status={status} 
               redirectTo="/trades"
               hasApproved={hasApproved} 
               pendingApprovalsCount={pendingApprovalsCount} 

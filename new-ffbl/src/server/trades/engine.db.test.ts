@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { HttpError } from '@/server/http';
 import { makeLeagueSettings, makeManager, makePick, makePlayer, makeProspect, makeTeam } from '@/server/test/factories';
 import { approveTrade, declineTrade, proposeTrade, type Actor } from './engine';
+import { expireStaleTrades } from './transaction';
 
 // A small league: three teams, each with a primary manager, two players and a pick.
 let A: Actor, B: Actor, C: Actor;
@@ -402,5 +403,132 @@ describe('expired offers', () => {
     const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B)], expiresInDays: 1 }, past);
     await rejects(approveTrade(B, { tradeId: trade.id }), 409);
     expect((await prisma.player.findUniqueOrThrow({ where: { id: pA } })).teamId).toBe(A.teamId);
+  });
+});
+
+const outcomes = async (promises: Promise<unknown>[]) => {
+  const results = await Promise.allSettled(promises);
+  for (const r of results) if (r.status === 'rejected') expect(r.reason).toBeInstanceOf(HttpError);
+  return results.map((r) => r.status).sort();
+};
+
+describe('simultaneous actions (T5)', () => {
+  it('a double-submitted final approval executes once', async () => {
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B), swap(B, pB, A)] });
+    const results = await outcomes([1, 2, 3].map(() => approveTrade(B, { tradeId: trade.id })));
+    expect(results).toEqual(['fulfilled', 'rejected', 'rejected']);
+    expect(await prisma.transaction.count({ where: { tradeId: trade.id } })).toBe(2);
+  });
+
+  it('the last two approvals of a 3-team trade arriving together still execute it', async () => {
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B), swap(B, pB, C), swap(C, pC, A)] });
+    await outcomes([approveTrade(B, { tradeId: trade.id }), approveTrade(C, { tradeId: trade.id })]);
+    expect((await tradeRow(trade.id)).status).toBe('PROCESSED');
+    expect(await prisma.transaction.count({ where: { tradeId: trade.id } })).toBe(3);
+  });
+
+  it('two offers for the same player sent together leave only one', async () => {
+    const results = await outcomes([
+      proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B)] }),
+      proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, C)] }),
+    ]);
+    expect(results).toEqual(['fulfilled', 'rejected']);
+    expect(await prisma.trade.count({ where: { status: 'PENDING' } })).toBe(1);
+  });
+
+  it('approving and withdrawing together: one wins, and the rosters match it', async () => {
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B)] });
+    const results = await outcomes([approveTrade(B, { tradeId: trade.id }), declineTrade(A, { tradeId: trade.id })]);
+    expect(results).toEqual(['fulfilled', 'rejected']);
+    const { status } = await tradeRow(trade.id);
+    const { teamId } = await prisma.player.findUniqueOrThrow({ where: { id: pA } });
+    expect(teamId).toBe(status === 'PROCESSED' ? B.teamId : A.teamId);
+  });
+});
+
+describe('execution checks', () => {
+  it("refuses when another team's asset has gone since they approved (T6)", async () => {
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B), swap(B, pB, A)] });
+    await prisma.player.update({ where: { id: pA }, data: { teamId: null } });
+    expect(await message(approveTrade(B, { tradeId: trade.id }))).toMatch(/Player Alpha is not on the team trading him away/);
+    expect((await prisma.player.findUniqueOrThrow({ where: { id: pB } })).teamId).toBe(B.teamId);
+  });
+
+  it('refuses when a traded pick has been used since', async () => {
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [pickTo(A, kA, B)] });
+    await prisma.draftPick.update({ where: { id: kA }, data: { playerId: pA2 } });
+    await rejects(approveTrade(B, { tradeId: trade.id }), 409);
+  });
+
+  it('refuses a trade that leaves a team over a limit, naming the team, and changes nothing (R2)', async () => {
+    await makeLeagueSettings({ mlbLimit: 2 });
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B)] });
+    expect(await message(approveTrade(B, { tradeId: trade.id }))).toBe('Bullet Club would be over a roster limit: MLB is over its limit (3/2).');
+    expect((await tradeRow(trade.id)).status).toBe('PENDING');
+    expect((await prisma.player.findUniqueOrThrow({ where: { id: pA } })).teamId).toBe(A.teamId);
+  });
+
+  it('counts the 60-day IL limit when the league has one (R2)', async () => {
+    const hurt = (await makePlayer({ teamId: A.teamId, status: 'IL_60' })).id;
+    await makePlayer({ teamId: B.teamId, status: 'IL_60' });
+    await makeLeagueSettings({ il60Limit: 1 });
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, hurt, B)] });
+    expect(await message(approveTrade(B, { tradeId: trade.id }))).toMatch(/60-day IL is over its limit \(2\/1\)/);
+    await makeLeagueSettings({ il60Limit: null });
+    expect((await approveTrade(B, { tradeId: trade.id })).executed).toBe(true);
+  });
+
+  it('refreshes the name snapshots, so history shows the names on the day it happened', async () => {
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B)] });
+    await prisma.team.update({ where: { id: B.teamId }, data: { name: 'New Name' } });
+    await prisma.player.update({ where: { id: pA }, data: { lastName: 'Renamed' } });
+    await approveTrade(B, { tradeId: trade.id });
+    const asset = await prisma.tradeAsset.findFirstOrThrow({ where: { tradeId: trade.id } });
+    expect(asset).toMatchObject({ toTeamNameSnapshot: 'New Name', playerNameSnapshot: 'Player Renamed' });
+    const log = await prisma.transaction.findFirstOrThrow({ where: { tradeId: trade.id } });
+    expect(log.details).toBe('Traded from Bridge Four to New Name');
+  });
+});
+
+describe('expiry (T6)', () => {
+  const past = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+  const expired = () =>
+    proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B), pickTo(A, kA, B)], expiresInDays: 1 }, past);
+
+  it('marks overdue offers EXPIRED and releases their locks, leaving live ones', async () => {
+    const old = await expired();
+    const live = await proposeTrade(B, { initiatingTeamId: B.teamId, assets: [swap(B, pB, C)] }, past);
+    expect(await lockedPlayers()).toEqual(['Alpha', 'Bravo']);
+
+    expect(await expireStaleTrades()).toBe(1);
+
+    const row = await tradeRow(old.id);
+    expect(row.status).toBe('EXPIRED');
+    expect(row.closedAt).not.toBeNull();
+    expect((await tradeRow(live.id)).status).toBe('PENDING');
+    expect(await lockedPlayers()).toEqual(['Bravo']);
+    expect(await lockedPicks()).toBe(0);
+    expect(await expireStaleTrades()).toBe(0);
+  });
+
+  it('is safe to run several times at once', async () => {
+    await expired();
+    const counts = await Promise.all([expireStaleTrades(), expireStaleTrades(), expireStaleTrades()]);
+    expect(counts.reduce((a, b) => a + b)).toBe(1);
+  });
+
+  it('any trade action also clears overdue offers', async () => {
+    const old = await expired();
+    await proposeTrade(C, { initiatingTeamId: C.teamId, assets: [swap(C, pC, B)] });
+    expect((await tradeRow(old.id)).status).toBe('EXPIRED');
+  });
+
+  it('an expired offer can no longer be approved, countered or declined', async () => {
+    const { id } = await expired();
+    const counter = { initiatingTeamId: B.teamId, assets: [swap(B, pB, A)], counteringTradeId: id };
+    for (const attempt of [approveTrade(B, { tradeId: id }), proposeTrade(B, counter), declineTrade(B, { tradeId: id })]) {
+      expect(await message(attempt)).toBe('This offer has expired.');
+    }
+    expect((await tradeRow(id)).cancelReason).toBeNull();
   });
 });

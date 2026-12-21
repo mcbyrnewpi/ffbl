@@ -4,15 +4,16 @@
 //
 // Step 4d.1 moved this out of the routes with the same behaviour, apart from the lock
 // fixes (T1–T4). 4d.2 added the corresponding-move rules (S2, see moves.ts)
-// and one live commitment per asset (T7, see commitments.ts). Execution integrity (T5,
-// T6, R2) comes in 4d.3.
+// and one live commitment per asset (T7, see commitments.ts). 4d.3 made actions run one at
+// a time and expire overdue offers (T5, T6, see transaction.ts).
 import { ApprovalStatus, Prisma, TradeCancelReason, TradeStatus } from '@prisma/client';
-import { prisma } from '@/lib/prisma';
 import { badRequest, conflict, forbidden, notFound } from '@/server/http';
+import { checkLimits, countRoster } from '@/server/roster/limits';
 import { assertNotCommitted, assertOwned, cancelConflictingTrades } from './commitments';
-import { isLive, recomputeLocks, tradeLockIds } from './locks';
+import { recomputeLocks, tradeLockIds } from './locks';
 import { applyMoves, findMoveProblem } from './moves';
 import { movePlayerIds, readStoredMoves, type CorrespondingMoves, type TradeAssetInput } from './schemas';
+import { tradeTransaction } from './transaction';
 
 /** Who is acting: the signed-in user and their team (routes check primary-manager status). */
 export type Actor = { userId: string; teamId: string };
@@ -44,7 +45,40 @@ async function assertBeforeDeadline(tx: Prisma.TransactionClient, now: Date, mes
   if (settings?.tradeDeadline && now > settings.tradeDeadline) throw forbidden(message);
 }
 
+/** Why a trade that isn't pending can't be acted on. */
+const closed = (status: TradeStatus) =>
+  conflict(status === TradeStatus.EXPIRED ? 'This offer has expired.' : `This trade is already ${status}.`);
+
 const ordinal = (n: number) => ['st', 'nd', 'rd'][(((n + 90) % 100) - 10) % 10 - 1] || 'th';
+
+/** The names as they are now, one per asset in order, so old trades read as they happened. */
+async function nameSnapshots(
+  tx: Prisma.TransactionClient,
+  assets: Pick<TradeAssetInput, 'fromTeamId' | 'toTeamId' | 'playerId' | 'draftPickId'>[],
+) {
+  const teams = await tx.team.findMany({
+    where: { id: { in: assets.flatMap((a) => [a.fromTeamId, a.toTeamId]) } },
+    select: { id: true, name: true },
+  });
+  const players = await tx.player.findMany({
+    where: { id: { in: assets.flatMap((a) => (a.playerId ? [a.playerId] : [])) } },
+    select: { id: true, firstName: true, lastName: true },
+  });
+  const picks = await tx.draftPick.findMany({
+    where: { id: { in: assets.flatMap((a) => (a.draftPickId ? [a.draftPickId] : [])) } },
+    include: { originalOwner: { select: { name: true } } },
+  });
+  const teamName = new Map(teams.map((t) => [t.id, t.name]));
+  const playerName = new Map(players.map((p) => [p.id, `${p.firstName} ${p.lastName}`]));
+  const pickName = new Map(picks.map((p) => [p.id, `${p.year} ${p.round}${ordinal(p.round)} Round Pick (${p.originalOwner.name})`]));
+
+  return assets.map((a) => ({
+    fromTeamNameSnapshot: teamName.get(a.fromTeamId) ?? 'Unknown Team',
+    toTeamNameSnapshot: teamName.get(a.toTeamId) ?? 'Unknown Team',
+    playerNameSnapshot: a.playerId ? (playerName.get(a.playerId) ?? null) : null,
+    pickNameSnapshot: a.draftPickId ? (pickName.get(a.draftPickId) ?? null) : null,
+  }));
+}
 
 // ---------------------------------------------------------------------------------
 // Propose (and counter)
@@ -62,7 +96,7 @@ export async function proposeTrade(actor: Actor, input: ProposeInput, now: Date 
   const playerIds = [...new Set(assets.flatMap((a) => (a.playerId ? [a.playerId] : [])))];
   const pickIds = [...new Set(assets.flatMap((a) => (a.draftPickId ? [a.draftPickId] : [])))];
 
-  return prisma.$transaction(async (tx) => {
+  return tradeTransaction(now, async (tx) => {
     await assertBeforeDeadline(tx, now, 'The FFBL trade deadline has passed. No new trades can be proposed at this time.');
     const proposerName = await actorName(tx, actor.userId);
     const touched = { playerIds: new Set(playerIds), pickIds: new Set(pickIds) };
@@ -103,7 +137,7 @@ export async function proposeTrade(actor: Actor, input: ProposeInput, now: Date 
         (original.initiatingTeamId === initiatingTeamId ||
           original.assets.some((a) => a.fromTeamId === initiatingTeamId || a.toTeamId === initiatingTeamId));
       if (!involved) throw forbidden('You can only counter a trade your team is part of.');
-      if (original.status !== TradeStatus.PENDING) throw conflict(`That trade is already ${original.status}.`);
+      if (original.status !== TradeStatus.PENDING) throw closed(original.status);
 
       await tx.trade.update({
         where: { id: original.id },
@@ -122,11 +156,7 @@ export async function proposeTrade(actor: Actor, input: ProposeInput, now: Date 
     const proposerMoveIds = movePlayerIds(readStoredMoves(correspondingMoves));
     await assertNotCommitted(tx, { actingTeamId: initiatingTeamId, playerIds: [...playerIds, ...proposerMoveIds], pickIds, now });
 
-    // Name snapshots, so old trades read as they happened.
-    const players = await tx.player.findMany({ where: { id: { in: playerIds } }, select: { id: true, firstName: true, lastName: true } });
-    const playerName = new Map(players.map((p) => [p.id, `${p.firstName} ${p.lastName}`]));
-    const picks = await tx.draftPick.findMany({ where: { id: { in: pickIds } }, include: { originalOwner: { select: { name: true } } } });
-    const pickName = new Map(picks.map((p) => [p.id, `${p.year} ${p.round}${ordinal(p.round)} Round Pick (${p.originalOwner.name})`]));
+    const snapshots = await nameSnapshots(tx, assets);
 
     const trade = await tx.trade.create({
       data: {
@@ -137,15 +167,12 @@ export async function proposeTrade(actor: Actor, input: ProposeInput, now: Date 
         expiresAt,
         status: TradeStatus.PENDING,
         assets: {
-          create: assets.map((a) => ({
+          create: assets.map((a, i) => ({
             fromTeamId: a.fromTeamId,
             toTeamId: a.toTeamId,
             playerId: a.playerId || null,
             draftPickId: a.draftPickId || null,
-            fromTeamNameSnapshot: teamName.get(a.fromTeamId) ?? 'Unknown Team',
-            toTeamNameSnapshot: teamName.get(a.toTeamId) ?? 'Unknown Team',
-            playerNameSnapshot: a.playerId ? (playerName.get(a.playerId) ?? null) : null,
-            pickNameSnapshot: a.draftPickId ? (pickName.get(a.draftPickId) ?? null) : null,
+            ...snapshots[i],
           })),
         },
       },
@@ -195,14 +222,12 @@ export async function approveTrade(
 ): Promise<{ status: string; executed: boolean }> {
   const { tradeId, correspondingMoves } = input;
 
-  return prisma.$transaction(async (tx) => {
+  return tradeTransaction(now, async (tx) => {
     await assertBeforeDeadline(tx, now, 'The FFBL trade deadline has passed. Pending trades can no longer be approved.');
 
     const trade = await tx.trade.findUnique({ where: { id: tradeId }, include: { approvals: true, assets: true } });
     if (!trade) throw notFound('Trade not found.');
-    if (trade.status !== TradeStatus.PENDING) throw conflict(`Trade is already ${trade.status}.`);
-    // Its assets are free again once it expires, so they may be promised elsewhere by now.
-    if (!isLive(trade, now)) throw conflict('This offer has expired.');
+    if (trade.status !== TradeStatus.PENDING) throw closed(trade.status);
 
     const approval = trade.approvals.find((a) => a.teamId === actor.teamId);
     if (!approval) throw forbidden('Your team is not part of this trade.');
@@ -245,6 +270,9 @@ export async function approveTrade(
 
     // --- Execution: everyone has approved ---
 
+    // Teams approve at different times, so check every asset is still where it was (PLAN T6).
+    await assertOwned(tx, trade.assets);
+
     // A. Each team's corresponding moves. The other teams' were checked when they
     // committed them, which may be days ago, so check again before changing anything.
     const teamMoves = trade.approvals.map((a) => ({
@@ -261,8 +289,11 @@ export async function approveTrade(
     }
     for (const { teamId, moves } of teamMoves) await applyMoves(tx, teamId, moves, now);
 
-    // B. Traded players and picks change hands.
-    for (const asset of trade.assets) {
+    // B. Traded players and picks change hands, recorded under today's names.
+    const snapshots = await nameSnapshots(tx, trade.assets);
+    for (const [i, stored] of trade.assets.entries()) {
+      const asset = { ...stored, ...snapshots[i] };
+      await tx.tradeAsset.update({ where: { id: asset.id }, data: snapshots[i] });
       if (asset.playerId) {
         await tx.player.update({ where: { id: asset.playerId }, data: { teamId: asset.toTeamId } });
         await tx.transaction.create({
@@ -297,19 +328,13 @@ export async function approveTrade(
     const settings = await tx.leagueSettings.findUnique({ where: { id: 1 } });
     if (!settings) throw new Error('League settings not found.');
     if (settings.enforceRosterLimits) {
-      for (const teamId of new Set(trade.assets.flatMap((a) => [a.fromTeamId, a.toTeamId]))) {
-        const count = (where: Prisma.PlayerWhereInput) => tx.player.count({ where: { teamId, ...where } });
-        const checks: [string, number, number][] = [
-          ['MLB', await count({ level: 'MLB', status: 'ACTIVE' }), settings.mlbLimit],
-          ['AAA', await count({ level: 'AAA', status: 'ACTIVE' }), settings.aaaLimit],
-          ['AA', await count({ level: 'AA', status: 'ACTIVE' }), settings.aaLimit],
-          ['A', await count({ level: 'A', status: 'ACTIVE' }), settings.aLimit],
-          ['IL', await count({ status: 'IL' }), settings.ilLimit],
-          ['NA', await count({ status: 'NA' }), settings.naLimit],
-        ];
-        for (const [label, n, limit] of checks) {
-          if (n > limit) throw conflict(`Team ${teamId} exceeds the ${label} limit (${n}/${limit}).`);
-        }
+      const teams = await tx.team.findMany({
+        where: { id: { in: trade.assets.flatMap((a) => [a.fromTeamId, a.toTeamId]) } },
+        select: { name: true, players: { select: { level: true, status: true } } },
+      });
+      for (const team of teams) {
+        const over = checkLimits(countRoster(team.players), settings);
+        if (over.length) throw conflict(`${team.name} would be over a roster limit: ${over.join(' ')}`);
       }
     }
 
@@ -328,10 +353,10 @@ export async function declineTrade(
 ): Promise<{ status: string; tradeId: string; withdrawn: boolean }> {
   const { tradeId } = input;
 
-  return prisma.$transaction(async (tx) => {
+  return tradeTransaction(now, async (tx) => {
     const trade = await tx.trade.findUnique({ where: { id: tradeId }, include: { approvals: true, assets: true } });
     if (!trade) throw notFound('Trade not found.');
-    if (trade.status !== TradeStatus.PENDING) throw conflict(`Trade is already ${trade.status}.`);
+    if (trade.status !== TradeStatus.PENDING) throw closed(trade.status);
 
     const isProposer = trade.initiatingTeamId === actor.teamId;
     const approval = trade.approvals.find((a) => a.teamId === actor.teamId);

@@ -7,8 +7,12 @@ import TradeActionButtons from '@/components/trades/TradeActionButtons';
 import RecentTrades from '@/components/trades/RecentTrades';
 import PageContainer from '@/components/layout/PageContainer';
 import PageHeader from '@/components/layout/PageHeader';
+import { expireTradesAfterResponse } from '@/server/trades/expire-after';
+import { timeLeft } from '@/server/trades/expiry';
 
 export default async function TradesDashboard() {
+  expireTradesAfterResponse();
+  const now = new Date();
   const session = await getServerSession(authOptions);
   const myTeamId = (session?.user as any)?.teamId;
   const isPrimaryManager = session?.user?.isPrimaryManager ?? false;
@@ -28,6 +32,7 @@ export default async function TradesDashboard() {
   const pendingTrades = await prisma.trade.findMany({
     where: {
       status: 'PENDING',
+      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }], // An overdue offer is gone, even before it's marked EXPIRED
       assets: {
         some: {
           OR: [
@@ -66,7 +71,7 @@ export default async function TradesDashboard() {
   const settings = await prisma.leagueSettings.findUnique({ where: { id: 1 } });
   
   // Determine if the trade deadline has passed
-  const isDeadlinePassed = settings?.tradeDeadline ? new Date() > settings.tradeDeadline : false;
+  const isDeadlinePassed = settings?.tradeDeadline ? now > settings.tradeDeadline : false;
 
   return (
     <PageContainer>
@@ -133,7 +138,7 @@ export default async function TradesDashboard() {
                   </div>
                   <div className="text-xs sm:text-sm text-slate-400 font-medium">
                     Proposed {new Date(trade.createdAt).toLocaleDateString()}
-                    {trade.expiresAt && <span className="text-red-500 ml-1 block sm:inline-block mt-1 sm:mt-0">(Expires {new Date(trade.expiresAt).toLocaleDateString()})</span>}
+                    {trade.expiresAt && <span className="text-red-500 ml-1 block sm:inline-block mt-1 sm:mt-0">(Expires in {timeLeft(trade.expiresAt, now)})</span>}
                   </div>
                 </div>
                 

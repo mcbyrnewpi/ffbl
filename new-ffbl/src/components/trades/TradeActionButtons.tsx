@@ -89,6 +89,7 @@ export default function TradeActionButtons({
       } else {
         const data = await res.json();
         alert(data.error || `Failed to approve trade: Roster limits exceeded?`);
+        router.refresh(); // It may have expired or closed since the page loaded
       }
     } catch (error) {
       console.error(error);
@@ -116,6 +117,7 @@ export default function TradeActionButtons({
       } else {
         const data = await res.json();
         alert(data.error || `Failed to ${actionText} trade`);
+        router.refresh();
       }
     } catch (error) {
       console.error(error);

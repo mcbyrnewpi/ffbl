@@ -3,8 +3,9 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { TransType } from '@prisma/client'; 
 import { checkMinorLeagueEligibility } from '@/lib/roster-rules';
-import { HttpError } from '@/server/http';
+import { conflict, HttpError } from '@/server/http';
 import { assertNotCommitted } from '@/server/trades/commitments';
+import { tradeTransaction } from '@/server/trades/transaction';
 
 export async function PATCH(
   request: Request,
@@ -28,14 +29,6 @@ export async function PATCH(
     const newMlbId = body.mlbId !== undefined ? body.mlbId : currentPlayer.mlbId;
     const newMlbRawData = body.mlbRawData !== undefined ? body.mlbRawData : currentPlayer.mlbRawData;
     
-    // A player promised in a pending trade can't be dropped or moved until it's settled
-    // (PLAN T7). Linking his MLB profile is fine: it doesn't change his roster spot.
-    const changesSpot =
-      newTeamId !== currentPlayer.teamId || newLevel !== currentPlayer.level || newStatus !== currentPlayer.status;
-    if (currentPlayer.teamId && changesSpot) {
-      await assertNotCommitted(prisma, { actingTeamId: currentPlayer.teamId, playerIds: [playerId], pickIds: [], now: new Date() });
-    }
-
     // Extract retroactive date
     const retroactiveDate = body.retroactiveDate; 
 
@@ -176,7 +169,21 @@ export async function PATCH(
     }
 
     // 5. Execute BOTH the update and the log simultaneously
-    const result = await prisma.$transaction(async (tx) => {
+    // In line with trade actions, so a trade can't promise or move him in between.
+    const now = new Date();
+    const result = await tradeTransaction(now, async (tx) => {
+      const { teamId, level, status } = await tx.player.findUniqueOrThrow({ where: { id: playerId } });
+      if (teamId !== currentPlayer.teamId || level !== currentPlayer.level || status !== currentPlayer.status) {
+        throw conflict(`${currentPlayer.firstName} ${currentPlayer.lastName} was just changed. Reload the page and try again.`);
+      }
+
+      // A player promised in a pending trade can't be dropped or moved until it's settled
+      // (PLAN T7). Linking his MLB profile is fine: it doesn't change his roster spot.
+      const changesSpot = newTeamId !== teamId || newLevel !== level || newStatus !== status;
+      if (teamId && changesSpot) {
+        await assertNotCommitted(tx, { actingTeamId: teamId, playerIds: [playerId], pickIds: [], now });
+      }
+
       const updatedPlayer = await tx.player.update({
         where: { id: playerId },
         data: {
