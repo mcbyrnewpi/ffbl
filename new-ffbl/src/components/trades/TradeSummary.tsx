@@ -12,6 +12,8 @@ interface TradeSummaryProps {
   onSubmit?: () => void;
   isSubmitting?: boolean;
   title?: React.ReactNode; 
+  /** Shown under the title, e.g. why the trade was cancelled. */
+  notice?: React.ReactNode;
   actionButtons?: React.ReactNode; 
 }
 
@@ -24,6 +26,7 @@ export default function TradeSummary({
   onSubmit,
   isSubmitting = false,
   title,
+  notice,
   actionButtons
 }: TradeSummaryProps) {
   
@@ -50,6 +53,8 @@ export default function TradeSummary({
           </button>
         )}
       </div>
+
+      {notice && <div className="-mt-4 mb-8">{notice}</div>}
 
       {/* TOP SECTION: React Flow Diagram */}
       <div className="hidden lg:block bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-8">

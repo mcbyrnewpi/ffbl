@@ -89,18 +89,17 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
           />
         )}
 
-        {trade.cancelReason === 'ASSET_UNAVAILABLE' && (
-          <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700">
-            <strong>Cancelled automatically:</strong> {trade.cancelledByTeam?.name ?? 'A team'} committed a player or
-            pick in this offer to another trade.
-          </p>
-        )}
-
         <TradeSummary 
           tradeAssetsList={uiAssets}
           involvedTeamIds={involvedTeamIds}
           teamDictionary={teamDictionary}
           title={customTitle}
+          notice={trade.cancelReason === 'ASSET_UNAVAILABLE' && (
+            <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700">
+              <strong>Cancelled automatically:</strong> {trade.cancelledByTeam?.name ?? 'A team'} committed a player or
+              pick in this offer to another trade.
+            </p>
+          )}
           actionButtons={viewer && (
             <TradeActionButtons 
               tradeId={trade.id} 
