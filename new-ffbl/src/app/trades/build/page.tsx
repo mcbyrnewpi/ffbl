@@ -1,6 +1,7 @@
 // src/app/trades/build/page.tsx
 import { prisma } from '@/lib/prisma';
 import TradeBuilder from '@/components/trades/TradeBuilder';
+import { liveLocks } from '@/server/trades/locks';
 
 export default async function TradeBuildPage({ 
   searchParams 
@@ -14,48 +15,26 @@ export default async function TradeBuildPage({
   const addPickId = resolvedParams.addPick;
   const partnerTeamId = resolvedParams.partner;
 
-  // 1. Fetch the counter trade FIRST so we know which locked assets to bypass
-  let counterTrade = null;
-  let counterPlayerIds: string[] = [];
-  let counterPickIds: string[] = [];
-
-  if (counterTradeId) {
-    counterTrade = await prisma.trade.findUnique({
-      where: { id: counterTradeId },
-      include: { assets: true }
-    });
-
-    if (counterTrade) {
-      counterPlayerIds = counterTrade.assets.filter(a => a.playerId).map(a => a.playerId as string);
-      counterPickIds = counterTrade.assets.filter(a => a.draftPickId).map(a => a.draftPickId as string);
-    }
-  }
+  const counterTrade = counterTradeId
+    ? await prisma.trade.findUnique({ where: { id: counterTradeId }, include: { assets: true } })
+    : null;
 
   const teams = await prisma.team.findMany({ orderBy: { name: 'asc' } });
-
-  // 2. Fetch players (Unlocked OR involved in the counter trade)
-  const players = await prisma.player.findMany({
-    where: { 
-      teamId: { not: null },
-      OR: [
-        { isTradeLocked: false },
-        { id: { in: counterPlayerIds } } 
-      ]
-    },
+  const allPlayers = await prisma.player.findMany({
+    where: { teamId: { not: null } },
     include: { positions: true },
     orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }]
   });
-
-  // 3. Fetch picks (Unlocked OR involved in the counter trade)
-  const picks = await prisma.draftPick.findMany({
-    where: { 
-      OR: [
-        { isTradeLocked: false },
-        { id: { in: counterPickIds } } 
-      ]
-    },
+  const allPicks = await prisma.draftPick.findMany({
+    where: { playerId: null }, // Used picks can't be traded
     orderBy: [{ year: 'asc' }, { round: 'asc' }]
   });
+
+  // Committed players and picks are shown but can't be added, so nobody builds an offer
+  // around one. A counter closes the original, so that trade's own assets stay available.
+  const locks = await liveLocks(prisma, new Date(), counterTrade?.id);
+  const players = allPlayers.map(p => ({ ...p, isTradeLocked: locks.players.has(p.id) }));
+  const picks = allPicks.map(k => ({ ...k, isTradeLocked: locks.picks.has(k.id) }));
 
   return (
     <div className="p-4 md:p-8 max-w-7xl mx-auto h-full">

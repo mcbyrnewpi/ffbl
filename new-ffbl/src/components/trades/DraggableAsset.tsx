@@ -1,17 +1,21 @@
 import { useDraggable } from '@dnd-kit/core';
 import { useState, useEffect } from 'react';
+import { Lock } from 'lucide-react';
 import PlayerHeadshot from '../teams/PlayerHeadshot';
 
 export default function DraggableAsset({ 
   asset, 
   isOverlay = false,
   onRemove,
-  onMobileAdd
+  onMobileAdd,
+  lockedReason
 }: { 
   asset: any, 
   isOverlay?: boolean,
   onRemove?: () => void,
-  onMobileAdd?: () => void
+  onMobileAdd?: () => void,
+  /** Set when the asset can't be added to a trade: shown on the row, which can't be dragged. */
+  lockedReason?: string
 }) {
   const [isDesktop, setIsDesktop] = useState(true);
   
@@ -29,7 +33,7 @@ export default function DraggableAsset({
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: isOverlay ? `${asset.id}-overlay` : asset.id,
     data: asset, 
-    disabled: !isDesktop, 
+    disabled: !isDesktop || !!lockedReason, 
   });
 
   // The DragOverlay copy follows the cursor. The original stays in place as a faded ghost,
@@ -37,9 +41,15 @@ export default function DraggableAsset({
   // overflow-y-auto container made the list scroll sideways during a drag.
 
   // Visual states
-  const baseClasses = "bg-white rounded-md border border-slate-200 p-2 flex items-center justify-between transition-all duration-200";
-  const ghostClasses = isDragging && !isOverlay ? "opacity-30 border-dashed" : "shadow-sm hover:border-blue-300";
-  const overlayClasses = isOverlay ? "shadow-xl scale-105 ring-2 ring-blue-500 cursor-grabbing rotate-2 z-50" : (isDesktop ? "cursor-grab" : "");
+  const baseClasses = `${lockedReason ? "bg-slate-100" : "bg-white"} rounded-md border border-slate-200 p-2 flex items-center justify-between transition-all duration-200`;
+  const ghostClasses = isDragging && !isOverlay ? "opacity-30 border-dashed" : lockedReason ? "cursor-not-allowed" : "shadow-sm hover:border-blue-300";
+  const overlayClasses = isOverlay ? "shadow-xl scale-105 ring-2 ring-blue-500 cursor-grabbing rotate-2 z-50" : (isDesktop && !lockedReason ? "cursor-grab" : "");
+  const nameColor = lockedReason ? "text-slate-500" : "text-slate-800";
+  const lockNote = lockedReason && (
+    <div className="flex items-center gap-1 text-xs font-medium text-slate-600 mt-0.5">
+      <Lock size={12} aria-hidden="true" className="shrink-0" /> {lockedReason}
+    </div>
+  );
 
   // 🎯 DRAFT PICK RENDER
   if (asset.type === 'PICK') {
@@ -53,8 +63,9 @@ export default function DraggableAsset({
               🎯
             </div>
             <div className="min-w-0">
-              <div className="font-bold text-[11px] md:text-xs text-slate-800 truncate">{asset.name}</div>
+              <div className={`font-bold text-[11px] md:text-xs ${nameColor} truncate`}>{asset.name}</div>
               <div className="text-[8px] font-bold text-slate-400 uppercase tracking-wider">{asset.meta?.originalTeamName ? `${asset.meta.originalTeamName}` : 'Draft Pick'}</div>
+              {lockNote}
             </div>
         </div>
 
@@ -71,14 +82,14 @@ export default function DraggableAsset({
               </button>
             )}
 
-            {isDesktop && (
+            {isDesktop && !lockedReason && (
               <div className="text-slate-300 px-1 hidden md:block">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/></svg>
               </div>
             )}
             
             {/* 📱 Mobile Add Button */}
-            {onMobileAdd && !isOverlay && !isDesktop && (
+            {onMobileAdd && !isOverlay && !isDesktop && !lockedReason && (
               <button 
                 className="p-1 text-slate-400 hover:text-blue-600 rounded hover:bg-blue-50 transition-colors md:hidden z-10 relative" 
                 onPointerDown={(e) => e.stopPropagation()} 
@@ -114,7 +125,7 @@ export default function DraggableAsset({
           </div>
 
           <div className="min-w-0">
-            <div className="font-bold text-[11px] md:text-xs text-slate-800 truncate leading-tight">
+            <div className={`font-bold text-[11px] md:text-xs ${nameColor} truncate leading-tight`}>
               {asset.name}
             </div>
             <div className="flex items-center gap-1 text-[8px] font-bold uppercase mt-0.5">
@@ -122,6 +133,7 @@ export default function DraggableAsset({
               <span className="text-slate-400">•</span>
               <span className="text-slate-500 truncate">{player.level}</span>
             </div>
+            {lockNote}
           </div>
       </div>
       
@@ -138,14 +150,14 @@ export default function DraggableAsset({
             </button>
           )}
 
-          {isDesktop && (
+          {isDesktop && !lockedReason && (
             <div className="text-slate-300 px-1 hidden md:block">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/></svg>
             </div>
           )}
           
           {/* 📱 Mobile Add Button */}
-          {onMobileAdd && !isOverlay && !isDesktop && (
+          {onMobileAdd && !isOverlay && !isDesktop && !lockedReason && (
             <button 
               className="p-1 text-slate-400 hover:text-blue-600 rounded hover:bg-blue-50 transition-colors md:hidden z-10 relative" 
               onPointerDown={(e) => e.stopPropagation()} 

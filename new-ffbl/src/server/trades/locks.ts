@@ -59,6 +59,15 @@ export const loadLiveTrades = (tx: Prisma.TransactionClient, now: Date) =>
   });
 
 /**
+ * What is locked right now, from the live trades rather than the `isTradeLocked` cache.
+ * `exceptTradeId` leaves one trade out: the one being approved, or the one a counter replaces.
+ */
+export async function liveLocks(tx: Prisma.TransactionClient, now: Date, exceptTradeId?: string) {
+  const trades = await loadLiveTrades(tx, now);
+  return computeLocks(trades.filter((t) => t.id !== exceptTradeId), now);
+}
+
+/**
  * Refresh `isTradeLocked` for the given players and picks from every live trade.
  * Call it at the end of each trade action with every asset and move player it touched.
  */
@@ -73,7 +82,7 @@ export async function recomputeLocks(
 
   // A player can be held by a trade as an asset or as a corresponding move. Moves live
   // in JSON, so load every live trade's approvals.
-  const locked = computeLocks(await loadLiveTrades(tx, now), now);
+  const locked = await liveLocks(tx, now);
 
   const lockedPlayers = playerIds.filter((id) => locked.players.has(id));
   const freePlayers = playerIds.filter((id) => !locked.players.has(id));

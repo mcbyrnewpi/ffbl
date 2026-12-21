@@ -89,7 +89,8 @@ export default function TradeBuilder({ initialTeams, initialPlayers, initialPick
   const canPropose = session?.user?.isPrimaryManager ?? false;
 
   const [assets, setAssets] = useState<UIAsset[]>(() => {
-    const getZone = (type: string, dbId: string) => {
+    const getZone = (type: string, dbId: string, isLocked: boolean) => {
+      if (isLocked) return 'roster';
       // 1. Counter Trade Logic
       if (initialCounterTrade) {
         const foundAsset = initialCounterTrade.assets.find((a: any) => 
@@ -115,7 +116,7 @@ export default function TradeBuilder({ initialTeams, initialPlayers, initialPick
       dbId: p.id,
       name: `${p.firstName} ${p.lastName}`,
       sourceTeamId: p.teamId,
-      currentZone: getZone('PLAYER', p.id),
+      currentZone: getZone('PLAYER', p.id, p.isTradeLocked),
       meta: p,
     }));
 
@@ -125,7 +126,7 @@ export default function TradeBuilder({ initialTeams, initialPlayers, initialPick
       dbId: dp.id,
       name: `${dp.year} Round ${dp.round}`,
       sourceTeamId: dp.currentOwnerId,
-      currentZone: getZone('PICK', dp.id),
+      currentZone: getZone('PICK', dp.id, dp.isTradeLocked),
       meta: {
         ...dp,
         originalTeamName: initialTeams.find(t => t.id === dp.originalOwnerId)?.name || 'Unknown Team'
@@ -389,6 +390,7 @@ export default function TradeBuilder({ initialTeams, initialPlayers, initialPick
           teamId={CURRENT_USER_TEAM_ID}
           tradeAssets={formattedAssetsForModal}
           settings={leagueSettings}
+          counteringTradeId={initialCounterTrade?.id}
         />
       </>
     );
@@ -473,6 +475,13 @@ export default function TradeBuilder({ initialTeams, initialPlayers, initialPick
                     key={asset.id} 
                     asset={asset} 
                     onMobileAdd={() => handleMobileAdd(asset.id)} 
+                    lockedReason={
+                      asset.meta?.isTradeLocked
+                        ? asset.sourceTeamId === CURRENT_USER_TEAM_ID
+                          ? 'In your pending trade'
+                          : 'In a pending trade'
+                        : undefined
+                    }
                   />
                 ))}
                 {rosterAssets.length === 0 && (

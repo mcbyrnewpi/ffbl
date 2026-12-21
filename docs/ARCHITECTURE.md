@@ -166,7 +166,7 @@ flowchart TD
 
 - **Escrow.** If accepting a trade would push a team over a roster limit, the manager must commit to "corresponding moves" (drops, level changes, status changes) as part of their approval. These are stored as JSON on their `TradeApproval` and carried out at execution. The client-side check in `src/lib/trade-utils.ts` decides when to ask for them; the post-execution sweep in `approve` is the real gate. The server checks the moves in `server/trades/moves.ts` when a team commits them, and again for every team at execution: only the team's own players, none of the traded ones, minor-league eligibility on level moves and activations, and the 60-day IL date.
 - **One commitment per asset.** Proposing or approving commits a team's outgoing players, picks and corresponding-move players. Each can be committed to only one live trade, so new offers that include one are refused, and older offers asking for it are cancelled with `ASSET_UNAVAILABLE`. This is read from the live trades (`server/trades/commitments.ts`), not from `isTradeLocked`, which stays true after an offer passes its expiry. Expired offers can't be approved.
-- **Locks.** `Player.isTradeLocked` and `DraftPick.isTradeLocked` mark assets in an open trade so the UI won't offer them elsewhere.
+- **Locks.** `Player.isTradeLocked` and `DraftPick.isTradeLocked` cache which assets are committed to an open trade. `liveLocks` in `server/trades/locks.ts` is the live answer: the player route uses it to refuse roster moves, and the trade builder and corresponding-moves window use it to show those assets as unavailable.
 - **All or nothing.** Execution is a single `prisma.$transaction`. If the final roster check fails, nothing moves and no history is written.
 
 ### Draft

@@ -2,6 +2,7 @@
 "use client";
 
 import { useState, useEffect } from 'react';
+import { Lock } from 'lucide-react';
 
 interface Props {
   isOpen: boolean;
@@ -10,9 +11,11 @@ interface Props {
   teamId: string;
   tradeAssets: any[];
   settings: any;
+  /** The trade this offer replaces: its players are free to use again. */
+  counteringTradeId?: string;
 }
 
-export default function CorrespondingMovesModal({ isOpen, onClose, onConfirm, teamId, tradeAssets, settings }: Props) {
+export default function CorrespondingMovesModal({ isOpen, onClose, onConfirm, teamId, tradeAssets, settings, counteringTradeId }: Props) {
   const [roster, setRoster] = useState<any[]>([]);
   
   // ⬅️ NEW: Replaced `drops: string[]` with a mapping of playerId -> 'DROP' | 'MLB' | 'AAA' | 'AA' | 'A'
@@ -24,7 +27,8 @@ export default function CorrespondingMovesModal({ isOpen, onClose, onConfirm, te
     const fetchRoster = async () => {
       setIsLoading(true);
       try {
-        const res = await fetch(`/api/rosters/${teamId}`);
+        const query = counteringTradeId ? `?exceptTrade=${encodeURIComponent(counteringTradeId)}` : '';
+        const res = await fetch(`/api/rosters/${teamId}${query}`);
         const data = await res.json();
         const players = Array.isArray(data) ? data : (data.players || []);
         setRoster(players);
@@ -35,7 +39,7 @@ export default function CorrespondingMovesModal({ isOpen, onClose, onConfirm, te
       }
     };
     fetchRoster();
-  }, [isOpen, teamId]);
+  }, [isOpen, teamId, counteringTradeId]);
 
   if (!isOpen || !settings) return null;
 
@@ -177,13 +181,20 @@ export default function CorrespondingMovesModal({ isOpen, onClose, onConfirm, te
                         <span className="text-[10px] font-bold text-slate-400 mt-0.5">
                           {player.level} • {player.positions?.[0]?.abbrev || 'UNK'}
                         </span>
+                        {player.isTradeLocked && (
+                          <span className="flex items-center gap-1 text-xs font-medium text-slate-600 mt-0.5">
+                            <Lock size={12} aria-hidden="true" className="shrink-0" /> In your pending trade
+                          </span>
+                        )}
                       </div>
 
                       {/* ⬅️ NEW: The Action Dropdown */}
                       <select 
                         value={currentMove}
+                        disabled={player.isTradeLocked}
+                        aria-label={`Move for ${player.firstName} ${player.lastName}`}
                         onChange={(e) => handleMoveChange(player.id, e.target.value)}
-                        className={`text-xs p-1.5 border rounded-md font-bold focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                        className={`text-xs p-1.5 border rounded-md font-bold focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed ${
                           currentMove !== '' ? 'bg-white text-slate-900' : 'bg-slate-50 text-slate-500 border-slate-200'
                         }`}
                       >

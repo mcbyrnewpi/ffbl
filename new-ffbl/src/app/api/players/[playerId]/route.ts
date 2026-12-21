@@ -3,6 +3,8 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { TransType } from '@prisma/client'; 
 import { checkMinorLeagueEligibility } from '@/lib/roster-rules';
+import { HttpError } from '@/server/http';
+import { assertNotCommitted } from '@/server/trades/commitments';
 
 export async function PATCH(
   request: Request,
@@ -26,6 +28,14 @@ export async function PATCH(
     const newMlbId = body.mlbId !== undefined ? body.mlbId : currentPlayer.mlbId;
     const newMlbRawData = body.mlbRawData !== undefined ? body.mlbRawData : currentPlayer.mlbRawData;
     
+    // A player promised in a pending trade can't be dropped or moved until it's settled
+    // (PLAN T7). Linking his MLB profile is fine: it doesn't change his roster spot.
+    const changesSpot =
+      newTeamId !== currentPlayer.teamId || newLevel !== currentPlayer.level || newStatus !== currentPlayer.status;
+    if (currentPlayer.teamId && changesSpot) {
+      await assertNotCommitted(prisma, { actingTeamId: currentPlayer.teamId, playerIds: [playerId], pickIds: [], now: new Date() });
+    }
+
     // Extract retroactive date
     const retroactiveDate = body.retroactiveDate; 
 
@@ -197,6 +207,10 @@ export async function PATCH(
     return NextResponse.json(result);
 
   } catch (error: any) {
+    // The roster menus read `message`, so send both until this route moves to server/http.
+    if (error instanceof HttpError) {
+      return NextResponse.json({ error: error.message, code: error.code, message: error.message }, { status: error.status });
+    }
     console.error("PATCH Player Error:", error);
     if (error.code === 'P2002') {
       return NextResponse.json(

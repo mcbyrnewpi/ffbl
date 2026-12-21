@@ -1,5 +1,5 @@
 // src/components/teams/RosterRow.tsx
-import { AlertTriangle, Lock, Trophy, Calendar } from 'lucide-react';
+import { AlertTriangle, Trophy, Calendar } from 'lucide-react';
 import PlayerActionMenu from './PlayerActionMenu';
 
 interface RosterRowProps {
@@ -47,16 +47,10 @@ export default function RosterRow({ player, onLinkClick, onNameClick, isMyTeam }
           {player.status}
         </span>
       )}
-      {player.isTradeLocked ? (
-        <span className="text-slate-400 bg-slate-100 px-2 py-1 rounded text-[10px] font-bold border border-slate-200 uppercase flex items-center gap-1 shrink-0 mt-0.5">
-          <Lock size={10} /> Locked
-        </span>
-      ) : (
-        // FIX: Removed static z-10, added focus-within and hover z-[60] so the active row jumps to the front!
-        <div className="shrink-0 relative z-0 focus-within:z-[60] hover:z-[60] mt-0.5">
-          <PlayerActionMenu player={player} isMyTeam={!!isMyTeam} />
-        </div>
-      )}
+      {/* focus-within and hover raise the active row, so its open menu isn't covered. */}
+      <div className="shrink-0 relative z-0 focus-within:z-[60] hover:z-[60] mt-0.5">
+        <PlayerActionMenu player={player} isMyTeam={!!isMyTeam} />
+      </div>
     </div>
   );
 

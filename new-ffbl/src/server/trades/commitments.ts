@@ -5,7 +5,7 @@
 // the cache stays true after an offer passes its expiry.
 import { TradeCancelReason, TradeStatus, type Prisma } from '@prisma/client';
 import { badRequest, conflict } from '@/server/http';
-import { computeLocks, loadLiveTrades, tradeLockIds } from './locks';
+import { liveLocks, loadLiveTrades, tradeLockIds } from './locks';
 import type { TradeAssetInput } from './schemas';
 
 type Tx = Prisma.TransactionClient;
@@ -58,8 +58,7 @@ export async function assertNotCommitted(
   tx: Tx,
   input: AssetIds & { actingTeamId: string; exceptTradeId?: string; now: Date },
 ): Promise<void> {
-  const others = (await loadLiveTrades(tx, input.now)).filter((t) => t.id !== input.exceptTradeId);
-  const committed = computeLocks(others, input.now);
+  const committed = await liveLocks(tx, input.now, input.exceptTradeId);
 
   const playerId = [...input.playerIds].find((id) => committed.players.has(id));
   const pickId = [...input.pickIds].find((id) => committed.picks.has(id));

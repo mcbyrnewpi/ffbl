@@ -1,6 +1,7 @@
 // src/app/api/rosters/[teamId]/route.ts
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { liveLocks } from '@/server/trades/locks';
 
 export async function GET(
   request: Request,
@@ -43,7 +44,16 @@ export async function GET(
       return NextResponse.json({ error: "Team not found" }, { status: 404 });
     }
 
-    return NextResponse.json(roster);
+    // Locks come from the live trades: the stored flag stays set after an offer expires.
+    // A counter passes the trade it replaces, whose players are free to be used again.
+    const exceptTrade = new URL(request.url).searchParams.get('exceptTrade') ?? undefined;
+    const locks = await liveLocks(prisma, new Date(), exceptTrade);
+
+    return NextResponse.json({
+      ...roster,
+      players: roster.players.map((p) => ({ ...p, isTradeLocked: locks.players.has(p.id) })),
+      currentPicks: roster.currentPicks.map((k) => ({ ...k, isTradeLocked: locks.picks.has(k.id) })),
+    });
 
   } catch (error) {
     console.error("Roster Fetch Error:", error);

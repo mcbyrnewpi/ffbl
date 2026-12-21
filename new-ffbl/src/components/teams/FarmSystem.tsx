@@ -225,9 +225,7 @@ export default function FarmSystem({ team, isMyTeam }: { team: any, isMyTeam: bo
                             Born: {formatDate(player.birthdate || player.mlbRawData?.birthDate)}
                           </div>
                           
-                          {!player.isTradeLocked && (
-                            <PlayerActionMenu player={player} isMyTeam={isMyTeam} />
-                          )}
+                          <PlayerActionMenu player={player} isMyTeam={isMyTeam} />
                         </div>
 
                       </div>
