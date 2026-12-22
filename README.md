@@ -6,7 +6,7 @@ This app replaces the league's original Ruby on Rails site, and it carries ten y
 
 **Features**
 - **Rosters and farm systems:** live MLB stats and headshots, and a rules engine that checks every roster move (age and experience caps per level, the 60-day IL, roster limits).
-- **Multi-team trades:** a drag-and-drop trade builder with a flow diagram of the deal. Each team approves, and if a trade would push a team over a roster limit, its manager commits to a drop or demotion as part of approving. Execution is all-or-nothing.
+- **Multi-team trades:** a tap-to-add trade builder that shows every team's roster after the deal, on desktop and phone, with a flow diagram of bigger deals. Each team approves, and if a trade would push a team over a roster limit, its manager commits to a drop or demotion as part of approving. Execution is all-or-nothing.
 - **A live draft room** with commissioner controls.
 - **League history:** champions, record books, team halls of fame, and one transaction timeline spanning both eras.
 - **AI trade coverage:** generated analysis and commentary for every completed trade.

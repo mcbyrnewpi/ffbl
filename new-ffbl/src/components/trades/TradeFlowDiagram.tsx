@@ -4,7 +4,7 @@
 import { useMemo } from 'react';
 import { ReactFlow, Background, MarkerType, Node, Edge, Position } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { UIAsset } from './TradeBuilder';
+import type { UIAsset } from './ui-asset';
 
 interface Props {
   tradeAssetsList: UIAsset[];

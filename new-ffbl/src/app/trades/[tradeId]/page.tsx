@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { canViewTrade, getViewer } from '@/server/auth';
 import TradeSummary from '@/components/trades/TradeSummary';
-import { UIAsset } from '@/components/trades/TradeBuilder';
+import type { UIAsset } from '@/components/trades/ui-asset';
 import TradeActionButtons from '@/components/trades/TradeActionButtons';
 import TradeMediaSection from '@/components/trades/TradeMediaSection';
 import { expireTradesAfterResponse } from '@/server/trades/expire-after';

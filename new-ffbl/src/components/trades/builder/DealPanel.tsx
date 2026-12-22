@@ -1,0 +1,83 @@
+// The trade as it stands: each team in it, its roster after the trade, and what it receives.
+import { X } from 'lucide-react';
+import type { ImpactRow } from '@/lib/trade-draft';
+import RosterImpactStrip from './RosterImpactStrip';
+
+export type DealTeam = {
+  id: string;
+  name: string;
+  isViewer: boolean;
+  impact: ImpactRow[];
+  receives: { id: string; name: string; fromName: string }[];
+};
+
+interface Props {
+  teams: DealTeam[];
+  compact?: boolean;
+  onRemoveTeam: (teamId: string) => void;
+  onRemoveAsset: (assetId: string) => void;
+  onBrowse?: (teamId: string) => void;
+}
+
+export default function DealPanel({ teams, compact = false, onRemoveTeam, onRemoveAsset, onBrowse }: Props) {
+  return (
+    <div className="space-y-3">
+      {teams.map((team) => (
+        <section key={team.id} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm" aria-label={`${team.name} in this trade`}>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-slate-900">
+              {team.name}
+              {team.isViewer && <span className="ml-1.5 text-xs font-medium text-slate-500">(you)</span>}
+            </h3>
+            <div className="flex items-center gap-1">
+              {onBrowse && (
+                <button type="button" onClick={() => onBrowse(team.id)} className="rounded-lg px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50">
+                  See roster
+                </button>
+              )}
+              {!team.isViewer && (
+                <button
+                  type="button"
+                  onClick={() => onRemoveTeam(team.id)}
+                  aria-label={`Take ${team.name} out of the trade`}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Roster after this trade</p>
+          <div className="mt-1">
+            <RosterImpactStrip rows={team.impact} compact={compact} />
+          </div>
+
+          <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Receives</p>
+          {team.receives.length === 0 ? (
+            <p className="mt-1 text-sm text-slate-500">Nothing yet. Tap + on a player or pick to add it.</p>
+          ) : (
+            <ul className="mt-1 divide-y divide-slate-100">
+              {team.receives.map((a) => (
+                <li key={a.id} className="flex items-center justify-between gap-2 py-1.5">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium text-slate-900">{a.name}</div>
+                    <div className="text-xs text-slate-500">from {a.fromName}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveAsset(a.id)}
+                    aria-label={`Take ${a.name} out of the trade`}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <X size={16} aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ))}
+    </div>
+  );
+}

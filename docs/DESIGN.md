@@ -139,7 +139,7 @@ Ordered by priority: how much a screen is used, multiplied by how much it hurts 
 ### 3. Trade builder (`/trades/build`) and trade detail (`/trades/[id]`)
 
 - Builder: RH19 (the asset browser should follow the teams in the trade) and RH21 (fixed).
-- **Builder on mobile.** It stacks, but it has **three scroll areas on one screen**: the roster list scrolls inside a short fixed-height box (about 3 items visible), the trade blocks column scrolls, and the page scrolls. The roster, where users spend most of their time, gets the least space. Redesign it as one page scroll with the trade as a tray:
+- **Builder on mobile: done (4g, 2026-12-22)** as sketched below, with the trade beside the list on wide screens and the review as a same-page step. It stacked, with **three scroll areas on one screen**: the roster list scrolls inside a short fixed-height box (about 3 items visible), the trade blocks column scrolls, and the page scrolls. The roster, where users spend most of their time, gets the least space. Redesign it as one page scroll with the trade as a tray:
   1. Team chips at the top switch the asset list: your team, each partner, and "+ Add team". This is RH19 sized for touch, and replaces the "Add Team…" dropdown.
   2. The asset list is the page, a full-height normal list. Tapping a player adds it to the only partner, or opens a "Send to →" sheet when there are several. An **Undo** toast makes a mis-tap cheap.
   3. A sticky bottom tray summarises the trade ("2 assets · Bridge Four ↔ Bullet Club"). Expanding it shows the blocks as a bottom sheet, with Review from there. Keep today's sticky Review button, which already works well.
@@ -238,7 +238,7 @@ Not actionable yet: decide these together, then apply them in the 6b pass. Each 
 | Concept | Names in use | Where |
 | :--- | :--- | :--- |
 | A league member's club | **Franchises** (nav), **teams** (URL `/teams`), "Team Roster", "FRANCHISE" (standings column) | Nav, URLs, trade builder, dashboard |
-| Trades | **Trade Center** (nav), **The War Room** (builder title), "Propose Trade" | `/trades`, `/trades/build` |
+| Trades | **Trade Center** (nav), **Build a trade** (builder title), "Send offer" | `/trades`, `/trades/build` |
 | Transaction history | **Transactions** (nav), **League Wire** (page title), "Recent Transactions" (widgets) | `/transactions`, dashboard, `/trades` |
 | League history | **League Info** (nav), **League Archives** (page title), URL `/history` | `/history` |
 | Players | **Player Search** (nav), **Player Database** (page title) | `/players` |

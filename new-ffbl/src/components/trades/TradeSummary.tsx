@@ -1,6 +1,6 @@
 "use client";
 
-import { UIAsset } from './TradeBuilder';
+import type { UIAsset } from './ui-asset';
 import TradeFlowDiagram from './TradeFlowDiagram';
 
 interface TradeSummaryProps {

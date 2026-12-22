@@ -1,0 +1,218 @@
+// Your corresponding moves, on the review step: where each incoming player plays, and what you
+// do to make room. Your roster is grouped by level, with the levels you'd be over first and
+// marked, so the players you need are easy to find. Counts update as you choose. Other teams
+// make their own moves when they accept.
+//
+// Every level is offered for now, and the server refuses one a player isn't eligible for.
+// Next: offer only the levels he's eligible for (roster-menu `legalLevels`).
+'use client';
+
+import { useState } from 'react';
+import { AlertTriangle, Check, ChevronDown } from 'lucide-react';
+import type { ImpactRow } from '@/lib/trade-draft';
+import type { OwnChoice, Placement } from '@/lib/trade-moves';
+import type { BuilderPlayer } from '@/server/trades/builder-data';
+import RosterImpactStrip from './RosterImpactStrip';
+import TradeProposedBadge from '../TradeProposedBadge';
+
+const LEVELS = ['MLB', 'AAA', 'AA', 'A'] as const;
+const GROUPS: { key: ImpactRow['key']; label: string; has: (p: BuilderPlayer) => boolean }[] = [
+  { key: 'MLB', label: 'MLB', has: (p) => p.status === 'ACTIVE' && p.level === 'MLB' },
+  { key: 'AAA', label: 'AAA', has: (p) => p.status === 'ACTIVE' && p.level === 'AAA' },
+  { key: 'AA', label: 'AA', has: (p) => p.status === 'ACTIVE' && p.level === 'AA' },
+  { key: 'A', label: 'A', has: (p) => p.status === 'ACTIVE' && p.level === 'A' },
+  { key: 'IL', label: 'IL', has: (p) => p.status === 'IL' },
+  { key: 'IL_60', label: '60-day IL', has: (p) => p.status === 'IL_60' },
+  { key: 'NA', label: 'NA', has: (p) => p.status === 'NA' },
+];
+const ON_LIST: Record<string, string> = { IL: 'IL', IL_60: '60-day IL', NA: 'NA', SUSPENDED: 'suspended', RETIRED: 'retired' };
+
+interface Props {
+  incoming: BuilderPlayer[];
+  /** Your players staying after the trade. */
+  roster: BuilderPlayer[];
+  /** Your counts after the trade and these moves. */
+  impact: ImpactRow[];
+  /** Levels over their limit from the trade alone: these groups come first. */
+  overFromTrade: ImpactRow['key'][];
+  own: Record<string, OwnChoice>;
+  placements: Record<string, Placement>;
+  missing: string[];
+  onOwn: (playerId: string, choice: OwnChoice) => void;
+  onPlace: (playerId: string, level: Placement) => void;
+}
+
+export default function YourMoves({ incoming, roster, impact, overFromTrade, own, placements, missing, onOwn, onPlace }: Props) {
+  // Fixed when the step opens, so groups don't jump around as you fix them.
+  const [order] = useState(() => [...GROUPS].sort((a, b) => Number(overFromTrade.includes(b.key)) - Number(overFromTrade.includes(a.key))));
+  // Every level starts closed; the over-limit ones are marked, so it's one tap to the one that matters.
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const row = (key: ImpactRow['key']) => impact.find((r) => r.key === key);
+  // A level's count after the trade and your moves so far, e.g. " · 25/25". Shown rather than
+  // blocking a full level: you can still choose it and make room there.
+  const count = (level: string) => {
+    const r = row(level as ImpactRow['key']);
+    return r ? ` · ${r.after}${r.limit !== null ? `/${r.limit}` : ''}` : '';
+  };
+  const over = impact.filter((r) => r.over > 0);
+  const ready = missing.length === 0 && over.length === 0;
+
+  return (
+    <section aria-labelledby="your-moves" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
+        <h3 id="your-moves" className="text-sm font-semibold text-slate-900">
+          Your moves
+        </h3>
+        <p className="mt-0.5 text-xs text-slate-600">Choose where incoming players play, and make room if you&apos;d be over. Other teams make their own moves when they accept.</p>
+      </div>
+
+      <div className="space-y-4 px-4 py-3">
+        <div>
+          <RosterImpactStrip rows={impact} />
+          <p role="status" className={`mt-2 flex items-start gap-1 text-sm ${ready ? 'text-slate-800' : 'text-amber-900'}`}>
+            {ready ? <Check size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-blue-700" /> : <AlertTriangle size={16} aria-hidden="true" className="mt-0.5 shrink-0" />}
+            <span>
+              {ready
+                ? 'Your roster fits. Ready to send.'
+                : [
+                    missing.length > 0 && `Choose a level for ${missing.length} incoming player${missing.length === 1 ? '' : 's'}.`,
+                    over.length > 0 && `Still over at ${over.map((r) => `${r.label} by ${r.over}`).join(', ')}.`,
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+            </span>
+          </p>
+        </div>
+
+        {incoming.length > 0 && (
+          <div>
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Coming in</h4>
+            <ul className="mt-1 divide-y divide-slate-100">
+              {incoming.map((p) => (
+                <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
+                  <PlayerText p={p} />
+                  {p.status === 'ACTIVE' ? (
+                    <label className="shrink-0">
+                      <span className="sr-only">Where {p.name} plays</span>
+                      <select
+                        value={placements[p.id] ?? ''}
+                        onChange={(e) => onPlace(p.id, e.target.value as Placement)}
+                        className={`h-10 rounded-lg border px-2 text-sm ${placements[p.id] ? 'border-slate-300 bg-white text-slate-900' : 'border-amber-400 bg-amber-50 text-amber-900'}`}
+                      >
+                        <option value="">Choose a level…</option>
+                        {LEVELS.map((l) => (
+                          <option key={l} value={l}>
+                            {l}
+                            {count(l)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <span className="text-xs text-slate-600">Arrives on the {ON_LIST[p.status]} list</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div>
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Your roster</h4>
+          <div className="mt-1 divide-y divide-slate-100 rounded-lg border border-slate-200">
+            {order.map((g) => {
+              const members = roster.filter(g.has);
+              if (members.length === 0) return null;
+              const r = row(g.key);
+              const isOpen = open.has(g.key);
+              const changed = members.filter((p) => own[p.id]).length;
+              return (
+                <div key={g.key}>
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() =>
+                      setOpen((s) => {
+                        const next = new Set(s);
+                        if (next.has(g.key)) next.delete(g.key);
+                        else next.add(g.key);
+                        return next;
+                      })
+                    }
+                    className={`flex min-h-11 w-full items-center justify-between gap-2 px-3 text-left text-sm ${r && r.over > 0 ? 'bg-amber-50' : 'hover:bg-slate-50'}`}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      {r && r.over > 0 && <AlertTriangle size={14} aria-hidden="true" className="text-amber-800" />}
+                      <span className="font-semibold text-slate-900">{g.label}</span>
+                      {r && (
+                        <span className="tabular-nums text-slate-600">
+                          {r.after}
+                          {r.limit !== null && `/${r.limit}`}
+                        </span>
+                      )}
+                      {r && r.over > 0 && <span className="font-medium text-amber-900">· make room for {r.over}</span>}
+                    </span>
+                    <span className="flex items-center gap-2 text-xs text-slate-500">
+                      {changed > 0 && `${changed} move${changed === 1 ? '' : 's'}`}
+                      <ChevronDown size={16} aria-hidden="true" className={isOpen ? 'rotate-180' : ''} />
+                    </span>
+                  </button>
+                  {isOpen && (
+                    <ul className="divide-y divide-slate-100 border-t border-slate-100">
+                      {members.map((p) => (
+                        <li key={p.id} className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 ${own[p.id] ? 'bg-blue-50/60' : ''}`}>
+                          <PlayerText p={p} />
+                          {p.isTradeLocked ? (
+                            <TradeProposedBadge tradeId={p.pendingTradeId} className="h-10 shrink-0 rounded-lg text-xs" />
+                          ) : (
+                            <label className="shrink-0">
+                              <span className="sr-only">Move for {p.name}</span>
+                              <select
+                                value={own[p.id] ?? ''}
+                                onChange={(e) => onOwn(p.id, e.target.value as OwnChoice)}
+                                className="h-10 rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900"
+                              >
+                                <option value="">{p.status === 'ACTIVE' ? 'Keep' : `Keep on ${ON_LIST[p.status]}`}</option>
+                                {p.status === 'ACTIVE'
+                                  ? LEVELS.filter((l) => l !== p.level).map((l) => (
+                                      <option key={l} value={`LEVEL:${l}`}>
+                                        Move to {l}
+                                        {count(l)}
+                                      </option>
+                                    ))
+                                  : LEVELS.map((l) => (
+                                      <option key={l} value={`ACTIVATE:${l}`}>
+                                        Activate at {l}
+                                        {count(l)}
+                                      </option>
+                                    ))}
+                                <option value="DROP">Drop</option>
+                              </select>
+                            </label>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function PlayerText({ p }: { p: BuilderPlayer }) {
+  return (
+    <div className="min-w-0">
+      <div className="flex items-baseline gap-2">
+        <span className="truncate text-sm font-semibold text-slate-900">{p.name}</span>
+        {p.rank !== null && <span className="shrink-0 text-xs font-semibold text-violet-700">#{p.rank}</span>}
+      </div>
+      <div className="text-xs text-slate-600">{[p.position, p.level, p.age !== null && `Age ${p.age}`, p.eta && `ETA ${p.eta}`].filter(Boolean).join(' · ')}</div>
+      {p.line && <div className="truncate text-xs tabular-nums text-slate-500">{p.line}</div>}
+    </div>
+  );
+}
