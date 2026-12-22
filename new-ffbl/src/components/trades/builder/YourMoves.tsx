@@ -3,19 +3,21 @@
 // marked, so the players you need are easy to find. Counts update as you choose. Other teams
 // make their own moves when they accept.
 //
-// Every level is offered for now, and the server refuses one a player isn't eligible for.
-// Next: offer only the levels he's eligible for (roster-menu `legalLevels`).
+// Only the levels each player is eligible for are offered (`legalLevels`, from
+// /api/players/level-options: the rules the server enforces). If they fail to load, every
+// level is offered and the server still refuses an ineligible one.
 'use client';
 
 import { useState } from 'react';
 import { AlertTriangle, Check, ChevronDown } from 'lucide-react';
 import type { ImpactRow } from '@/lib/trade-draft';
 import type { OwnChoice, Placement } from '@/lib/trade-moves';
+import { legalLevels } from '@/lib/roster-menu';
+import type { LevelOption } from '@/server/roster/eligibility';
 import type { BuilderPlayer } from '@/server/trades/builder-data';
 import RosterImpactStrip from './RosterImpactStrip';
 import TradeProposedBadge from '../TradeProposedBadge';
 
-const LEVELS = ['MLB', 'AAA', 'AA', 'A'] as const;
 const GROUPS: { key: ImpactRow['key']; label: string; has: (p: BuilderPlayer) => boolean }[] = [
   { key: 'MLB', label: 'MLB', has: (p) => p.status === 'ACTIVE' && p.level === 'MLB' },
   { key: 'AAA', label: 'AAA', has: (p) => p.status === 'ACTIVE' && p.level === 'AAA' },
@@ -38,11 +40,16 @@ interface Props {
   own: Record<string, OwnChoice>;
   placements: Record<string, Placement>;
   missing: string[];
+  /** Each player's level options; null if they failed to load (every level is offered then). */
+  options: Record<string, LevelOption[]> | null;
+  /** The options are still loading: the level menus wait for them. */
+  checking: boolean;
   onOwn: (playerId: string, choice: OwnChoice) => void;
   onPlace: (playerId: string, level: Placement) => void;
 }
 
-export default function YourMoves({ incoming, roster, impact, overFromTrade, own, placements, missing, onOwn, onPlace }: Props) {
+export default function YourMoves({ incoming, roster, impact, overFromTrade, own, placements, missing, options, checking, onOwn, onPlace }: Props) {
+  const levelsFor = (id: string) => legalLevels(options?.[id]);
   // Fixed when the step opens, so groups don't jump around as you fix them.
   const [order] = useState(() => [...GROUPS].sort((a, b) => Number(overFromTrade.includes(b.key)) - Number(overFromTrade.includes(a.key))));
   // Every level starts closed; the over-limit ones are marked, so it's one tap to the one that matters.
@@ -69,6 +76,7 @@ export default function YourMoves({ incoming, roster, impact, overFromTrade, own
       <div className="space-y-4 px-4 py-3">
         <div>
           <RosterImpactStrip rows={impact} />
+          {checking && <p className="mt-2 text-xs text-slate-600">Checking which levels each player can play at…</p>}
           <p role="status" className={`mt-2 flex items-start gap-1 text-sm ${ready ? 'text-slate-800' : 'text-amber-900'}`}>
             {ready ? <Check size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-blue-700" /> : <AlertTriangle size={16} aria-hidden="true" className="mt-0.5 shrink-0" />}
             <span>
@@ -95,12 +103,13 @@ export default function YourMoves({ incoming, roster, impact, overFromTrade, own
                     <label className="shrink-0">
                       <span className="sr-only">Where {p.name} plays</span>
                       <select
+                        disabled={checking}
                         value={placements[p.id] ?? ''}
                         onChange={(e) => onPlace(p.id, e.target.value as Placement)}
-                        className={`h-10 rounded-lg border px-2 text-sm ${placements[p.id] ? 'border-slate-300 bg-white text-slate-900' : 'border-amber-400 bg-amber-50 text-amber-900'}`}
+                        className={`h-10 rounded-lg border px-2 text-sm disabled:opacity-60 ${placements[p.id] ? 'border-slate-300 bg-white text-slate-900' : 'border-amber-400 bg-amber-50 text-amber-900'}`}
                       >
                         <option value="">Choose a level…</option>
-                        {LEVELS.map((l) => (
+                        {levelsFor(p.id).map((l) => (
                           <option key={l} value={l}>
                             {l}
                             {count(l)}
@@ -168,19 +177,22 @@ export default function YourMoves({ incoming, roster, impact, overFromTrade, own
                             <label className="shrink-0">
                               <span className="sr-only">Move for {p.name}</span>
                               <select
+                                disabled={checking}
                                 value={own[p.id] ?? ''}
                                 onChange={(e) => onOwn(p.id, e.target.value as OwnChoice)}
-                                className="h-10 rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900"
+                                className="h-10 rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 disabled:opacity-60"
                               >
                                 <option value="">{p.status === 'ACTIVE' ? 'Keep' : `Keep on ${ON_LIST[p.status]}`}</option>
                                 {p.status === 'ACTIVE'
-                                  ? LEVELS.filter((l) => l !== p.level).map((l) => (
-                                      <option key={l} value={`LEVEL:${l}`}>
-                                        Move to {l}
-                                        {count(l)}
-                                      </option>
-                                    ))
-                                  : LEVELS.map((l) => (
+                                  ? levelsFor(p.id)
+                                      .filter((l) => l !== p.level)
+                                      .map((l) => (
+                                        <option key={l} value={`LEVEL:${l}`}>
+                                          Move to {l}
+                                          {count(l)}
+                                        </option>
+                                      ))
+                                  : levelsFor(p.id).map((l) => (
                                       <option key={l} value={`ACTIVATE:${l}`}>
                                         Activate at {l}
                                         {count(l)}

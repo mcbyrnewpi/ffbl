@@ -6,6 +6,7 @@ import {
   receiversFor,
   removeAsset,
   removeTeam,
+  onlyLevels,
   rosterImpact,
   yourMoves,
   type TradeDraft,
@@ -129,5 +130,21 @@ describe('yourMoves', () => {
     expect(moves.levelChanges).toEqual([{ playerId: 'm1', newLevel: 'AAA' }]);
     expect(moves.placements).toEqual([{ playerId: 't1', level: 'MLB' }]);
     expect(missing).toEqual([]);
+  });
+});
+
+describe('onlyLevels', () => {
+  const ok = (level: 'MLB' | 'AAA' | 'AA' | 'A') => ({ level, ok: true as const });
+  const no = (level: 'MLB' | 'AAA' | 'AA' | 'A') => ({ level, ok: false as const, reason: 'Too old' });
+
+  it("fills in an incoming player's level when only one is open to him", () => {
+    const options = { vet: [ok('MLB'), no('AAA'), no('AA'), no('A')], kid: [ok('MLB'), ok('AAA'), ok('AA'), ok('A')] };
+    expect(onlyLevels(['vet', 'kid'], options, {})).toEqual({ vet: 'MLB' });
+  });
+
+  it("never changes a level already chosen, or guesses without options", () => {
+    const options = { vet: [ok('MLB'), no('AAA'), no('AA'), no('A')] };
+    expect(onlyLevels(['vet'], options, { vet: 'AAA' })).toEqual({});
+    expect(onlyLevels(['vet'], {}, {})).toEqual({});
   });
 });

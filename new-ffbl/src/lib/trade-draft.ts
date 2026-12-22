@@ -4,6 +4,8 @@
 import { countRoster, type RosterCounts } from '@/server/roster/limits';
 import type { ProjectedPlayer } from '@/server/trades/projection';
 import type { CorrespondingMoves } from '@/server/trades/schemas';
+import type { LevelOption } from '@/server/roster/eligibility';
+import { legalLevels } from './roster-menu';
 import { missingPlacements, rosterAfter, toMoves, type MovesSettings, type OwnChoice, type Placement } from './trade-moves';
 
 const NO_MOVES: CorrespondingMoves = { drops: [], levelChanges: [], statusChanges: [], placements: [] };
@@ -115,4 +117,19 @@ export function yourMoves(
   const keptOwn = Object.fromEntries(Object.entries(own).filter(([id, c]) => c && roster.some((p) => p.id === id)));
   const keptPlacements = Object.fromEntries(Object.entries(placements).filter(([id]) => incomingIds.has(id)));
   return { moves: toMoves(keptOwn, roster, keptPlacements), missing: missingPlacements(incoming, keptPlacements) };
+}
+
+/**
+ * Levels to fill in for incoming players with only one level open to them, so there's no
+ * choice to make. Levels already chosen are left alone, and nothing is guessed for a player
+ * whose options didn't load.
+ */
+export function onlyLevels(incomingIds: string[], options: Record<string, LevelOption[]>, placements: Record<string, Placement>): Record<string, Placement> {
+  const filled: Record<string, Placement> = {};
+  for (const id of incomingIds) {
+    if (placements[id] || !options[id]) continue;
+    const legal = legalLevels(options[id]);
+    if (legal.length === 1) filled[id] = legal[0];
+  }
+  return filled;
 }

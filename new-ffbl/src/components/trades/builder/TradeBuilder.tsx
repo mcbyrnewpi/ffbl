@@ -9,7 +9,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, ArrowLeft, Plus, Search } from 'lucide-react';
 import { pickName, pickTradeName } from '@/lib/picks';
-import { addAsset, addTeam, receiversFor, removeAsset, removeTeam, rosterImpact, yourMoves, type AssetKind, type TradeDraft } from '@/lib/trade-draft';
+import { addAsset, addTeam, onlyLevels, receiversFor, removeAsset, removeTeam, rosterImpact, yourMoves, type AssetKind, type TradeDraft } from '@/lib/trade-draft';
+import { fetchLevelOptions } from '@/lib/level-options';
+import type { LevelOption } from '@/server/roster/eligibility';
 import { builderSetup } from '@/lib/trade-builder-setup';
 import type { ProjectedPlayer } from '@/server/trades/projection';
 import type { BuilderData } from '@/server/trades/builder-data';
@@ -65,6 +67,10 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
   const [expiresInDays, setExpiresInDays] = useState(7);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  // Which levels each player may go to, fetched when the review opens and kept for next time.
+  const [levelOptions, setLevelOptions] = useState<Record<string, LevelOption[]>>({});
+  const [checkingLevels, setCheckingLevels] = useState(false);
+  const [levelsFailed, setLevelsFailed] = useState(false);
   const [toast, setToast] = useState<{
     text: string;
     undo?: TradeDraft;
@@ -202,16 +208,37 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
     />
   );
 
+  // Your moves only offer levels each player is eligible for: fetch them for your roster and the
+  // players coming in, then fill in any incoming player with only one level open to him.
+  const openReview = async () => {
+    setDealOpen(false);
+    setToast(null);
+    setReviewOpen(true);
+    window.scrollTo({ top: 0 });
+
+    const incomingIds = draft.assets.filter((a) => a.kind === 'PLAYER' && a.toTeamId === viewerTeamId).map((a) => a.id);
+    const ids = [...incomingIds, ...players.filter((p) => p.teamId === viewerTeamId).map((p) => p.id)];
+    const missingIds = ids.filter((id) => !levelOptions[id]);
+    let known = levelOptions;
+    if (missingIds.length > 0) {
+      setCheckingLevels(true);
+      try {
+        known = { ...levelOptions, ...(await fetchLevelOptions(missingIds)) };
+        setLevelOptions(known);
+        setLevelsFailed(false);
+      } catch {
+        setLevelsFailed(true); // every level is offered, and the server still checks
+      }
+      setCheckingLevels(false);
+    }
+    setPlacements((pl) => ({ ...pl, ...onlyLevels(incomingIds, known, pl) }));
+  };
+
   const reviewButton = (
     <button
       type="button"
       disabled={!canReview}
-      onClick={() => {
-        setDealOpen(false);
-        setToast(null);
-        setReviewOpen(true);
-        window.scrollTo({ top: 0 });
-      }}
+      onClick={openReview}
       className="h-11 w-full rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
     >
       Review trade
@@ -418,6 +445,8 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
             incoming={draft.assets.filter((a) => a.kind === 'PLAYER' && a.toTeamId === viewerTeamId).flatMap((a) => players.filter((p) => p.id === a.id))}
             roster={players.filter((p) => p.teamId === viewerTeamId && !draft.assets.some((a) => a.id === p.id && a.fromTeamId === viewerTeamId))}
             impact={viewer?.impact ?? []}
+            options={levelsFailed ? null : levelOptions}
+            checking={checkingLevels}
             overFromTrade={rosterImpact(draft, viewerTeamId, rosters, settings)
               .rows.filter((r) => r.over > 0)
               .map((r) => r.key)}
