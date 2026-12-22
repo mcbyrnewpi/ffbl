@@ -20,6 +20,7 @@ import {
   type OwnChoice,
   type Placement,
 } from '@/lib/trade-moves';
+import { fetchLevelOptions } from '@/lib/level-options';
 import { incomingPlayers, outgoingPlayerIds, type AssetLike } from '@/lib/trade-utils';
 
 interface Props {
@@ -58,17 +59,6 @@ const nameOf = (p: { firstName?: string; lastName?: string } | null | undefined)
 
 const formatDate = (d: string) =>
   new Date(d).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' });
-
-/** Level options for many players, a hundred at a time (the endpoint's limit). */
-async function fetchLevelOptions(ids: string[]): Promise<Record<string, LevelOption[]>> {
-  const result: Record<string, LevelOption[]> = {};
-  for (let i = 0; i < ids.length; i += 100) {
-    const res = await fetch(`/api/players/level-options?ids=${ids.slice(i, i + 100).map(encodeURIComponent).join(',')}`);
-    if (!res.ok) throw new Error('Failed to load level options');
-    Object.assign(result, (await res.json()).options);
-  }
-  return result;
-}
 
 const allowed = (options: LevelOption[] | undefined, level: Level) => !options || options.some((o) => o.level === level && o.ok);
 

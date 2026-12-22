@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { TransType } from '@prisma/client'; 
 import { checkMinorLeagueEligibility } from '@/lib/roster-rules';
 import { conflict, HttpError } from '@/server/http';
+import { classifyMove } from '@/server/roster/moves';
 import { assertNotCommitted } from '@/server/trades/commitments';
 import { tradeTransaction } from '@/server/trades/transaction';
 
@@ -58,52 +59,40 @@ export async function PATCH(
       newIl60UnlockDate = null;
     }
 
-    // 4. The "Detective" Logic: Figure out what type of transaction this is
-    let transType: TransType | null = null;
-    let details = "";
-
-    if (currentPlayer.teamId === null && newTeamId !== null) {
-      transType = 'ADD';
-      details = "Added from Free Agency";
-    } else if (currentPlayer.teamId !== null && newTeamId === null) {
-      transType = 'DROP';
-      details = "Dropped to Free Agency";
-    } else if (currentPlayer.level !== newLevel && newLevel !== null) {
-      const hierarchy = ['MLB', 'AAA', 'AA', 'A'];
-      const oldIdx = currentPlayer.level ? hierarchy.indexOf(currentPlayer.level) : -1;
-      const newIdx = hierarchy.indexOf(newLevel);
-
-      if (oldIdx !== -1 && newIdx < oldIdx) {
-        transType = 'PROMOTE';
-      } else {
-        transType = 'DEMOTE';
-      }
-      details = `Moved from ${currentPlayer.level || 'Unassigned'} to ${newLevel}`;
-    } else if (currentPlayer.status !== newStatus) {
-      // Map Status changes to specific TransTypes for history logs
-      if (newStatus === 'IL') {
-        transType = 'PLACE_ON_IL';
-        details = "Placed on Injured List";
-      } else if (newStatus === 'IL_60') {
-        transType = 'PLACE_ON_IL_60';
-        details = `Placed on 60-Day IL${retroactiveDate ? ` (Retroactive to ${new Date(retroactiveDate).toLocaleDateString()})` : ''}`;
-      } else if (newStatus === 'NA') {
-        transType = 'PLACE_ON_NA';
-        details = "Placed on Not Active List";
-      } else if (newStatus === 'ACTIVE') {
-        transType = currentPlayer.status === 'IL' ? 'ACTIVATE_FROM_IL' :
-                    currentPlayer.status === 'IL_60' ? 'ACTIVATE_FROM_IL_60' :
-                    currentPlayer.status === 'NA' ? 'ACTIVATE_FROM_NA' : null;
-        details = "Activated to Roster";
-      }
+    // Activating a player puts him on a level's roster, so he needs one.
+    const isComingOffList = newStatus === 'ACTIVE' && ['IL', 'IL_60', 'NA'].includes(currentPlayer.status);
+    if (newTeamId && isComingOffList && !newLevel) {
+      return NextResponse.json({ error: "Level Required", message: "Choose a level to activate this player to." }, { status: 400 });
     }
+
+    // 4. What kind of transaction this is (R3). Moving a player between teams is the trade
+    // engine's job, which writes its own history, so it isn't logged here.
+    const move = classifyMove(currentPlayer, { teamId: newTeamId, level: newLevel, status: newStatus });
+    const transType: TransType | null = move === 'TRADE' ? null : move;
+    const levelNote = newLevel && newLevel !== currentPlayer.level ? ` at ${newLevel}` : '';
+    const DETAILS: Partial<Record<TransType, string>> = {
+      ADD: "Added from Free Agency",
+      DROP: "Dropped to Free Agency",
+      PROMOTE: `Moved from ${currentPlayer.level} to ${newLevel}`,
+      DEMOTE: `Moved from ${currentPlayer.level} to ${newLevel}`,
+      PLACE: `Placed at ${newLevel}`,
+      PLACE_ON_IL: "Placed on Injured List",
+      PLACE_ON_IL_60: `Placed on 60-Day IL${retroactiveDate ? ` (Retroactive to ${new Date(retroactiveDate).toLocaleDateString()})` : ''}`,
+      PLACE_ON_NA: "Placed on Not Active List",
+      ACTIVATE_FROM_IL: `Activated to Roster${levelNote}`,
+      ACTIVATE_FROM_IL_60: `Activated to Roster${levelNote}`,
+      ACTIVATE_FROM_NA: `Activated to Roster${levelNote}`,
+      RETIRE: "Marked as retired",
+      UNRETIRE: `Returned from retirement${levelNote}`,
+    };
+    const details = (transType && DETAILS[transType]) ?? "";
 
     // 🛡️ THE BOUNCER: MINOR LEAGUE ELIGIBILITY ENFORCEMENT 🌟
     if (newTeamId && newLevel && ['AAA', 'AA', 'A'].includes(newLevel)) {
       const isMovingToOrWithinMinors = newTeamId !== currentPlayer.teamId || newLevel !== currentPlayer.level;
       // Coming back from the IL or NA list counts as a transaction, so a grandfathered
       // player is re-checked at his level (decided 2026-12-18).
-      const isActivating = newStatus === 'ACTIVE' && ['IL', 'IL_60', 'NA'].includes(currentPlayer.status);
+      const isActivating = isComingOffList;
 
       if (isMovingToOrWithinMinors || isActivating) {
         const playerToCheck = { ...currentPlayer, mlbRawData: newMlbRawData };

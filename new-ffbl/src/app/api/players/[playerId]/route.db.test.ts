@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
 import { makeLeagueSettings, makeManager, makePlayer, makeProspect, makeTeam } from '@/server/test/factories';
 import { declineTrade, proposeTrade, type Actor } from '@/server/trades/engine';
+import { levelOptions } from '@/server/roster/eligibility';
+import { eligibilityFactsFromPlayer } from '@/server/roster/stats';
 import { PATCH } from './route';
 
 let A: Actor, B: Actor, promised: string, moving: string;
@@ -73,6 +75,49 @@ describe('PATCH /api/players/[playerId] and pending trades (T7)', () => {
     await offer(past);
     expect((await prisma.player.findUniqueOrThrow({ where: { id: promised } })).isTradeLocked).toBe(true);
     expect((await patch(promised, { teamId: null })).status).toBe(200);
+  });
+});
+
+describe('PATCH /api/players/[playerId] and levels (R5)', () => {
+  const typesFor = async (playerId: string) => (await prisma.transaction.findMany({ where: { playerId } })).map((t) => t.type);
+
+  it('refuses to activate a player who has no level, and changes nothing', async () => {
+    const { id } = await makeProspect({ teamId: A.teamId, level: null, status: 'NA' });
+    const res = await patch(id, { status: 'ACTIVE' });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/Choose a level/);
+    expect(await prisma.player.findUniqueOrThrow({ where: { id } })).toMatchObject({ level: null, status: 'NA' });
+    expect(await typesFor(id)).toEqual([]);
+  });
+
+  it('activates him at the level chosen, recorded as an activation and not a demotion', async () => {
+    const { id } = await makeProspect({ teamId: A.teamId, level: null, status: 'NA' });
+    const res = await patch(id, { status: 'ACTIVE', level: 'AA' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ level: 'AA', status: 'ACTIVE' });
+    expect(await typesFor(id)).toEqual(['ACTIVATE_FROM_NA']);
+  });
+
+  it('records a first level as a placement, not a demotion', async () => {
+    const { id } = await makeProspect({ teamId: A.teamId, level: null });
+    expect((await patch(id, { level: 'A' })).status).toBe(200);
+    expect(await typesFor(id)).toEqual(['PLACE']);
+  });
+
+  it('accepts exactly the levels the menus offer', async () => {
+    const birthdate = new Date(Date.UTC(new Date().getUTCFullYear() - 24, 0, 1));
+    const players = [
+      await makeProspect(),
+      await makePlayer(), // not linked to an MLB profile
+      await makeProspect({ birthdate }), // too old for A, legal at AA
+    ];
+    for (const player of players) {
+      for (const option of levelOptions(eligibilityFactsFromPlayer(player), new Date())) {
+        await prisma.player.update({ where: { id: player.id }, data: { teamId: null, level: null } });
+        const res = await patch(player.id, { teamId: A.teamId, level: option.level, status: 'ACTIVE' });
+        expect({ level: option.level, status: res.status }).toEqual({ level: option.level, status: option.ok ? 200 : 403 });
+      }
+    }
   });
 });
 

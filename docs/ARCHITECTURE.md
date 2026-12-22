@@ -125,6 +125,8 @@ flowchart TD
     G -->|no| I["Apply the move and<br/>write a Transaction"]
 ```
 
+Coming off the IL or NA list needs a level: the route refuses to activate a player who has none. The roster menus (`PlayerActionMenu`, `AddPlayerMenu`) ask `/api/players/level-options` when they open and list only the levels that pass; the trade moves window also shows the refused ones, with the reason.
+
 **Eligibility by level**, from `checkMinorLeagueEligibility`. It reads the player's stored MLB profile; a player with no MLB data can't be verified and is rejected.
 
 | Level | Age | Career experience caps | Exemptions |

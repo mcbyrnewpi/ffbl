@@ -1,6 +1,6 @@
-// Which levels each player may go to today, and why not for the rest (R5). Level menus
-// show refused levels disabled with the reason. Shared by the trade moves window, and
-// later the manage-player menu and draft placement.
+// Which levels each player may go to today, and why not for the rest (R5). The trade moves
+// window shows refused levels with the reason; the small roster menus leave them out.
+// Draft placement will use it later.
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireSession } from '@/server/auth';

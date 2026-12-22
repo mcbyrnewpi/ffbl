@@ -9,7 +9,6 @@ import {
   UserMinus, 
   UserPlus, 
   ArrowUpCircle, 
-  ArrowDownCircle, 
   Stethoscope, 
   Ban, 
   Settings, 
@@ -17,6 +16,9 @@ import {
   Lock,
   CalendarOff
 } from 'lucide-react';
+import LevelMenuItems, { useLevelOptions } from '@/components/roster/LevelMenuItems';
+import MenuPanel from '@/components/roster/MenuPanel';
+import { legalLevels, manageChoices } from '@/lib/roster-menu';
 import TradeProposedBadge from '@/components/trades/TradeProposedBadge';
 
 // 🚨 THE SPAM FIX: A module-level cache so 40 player cards share 1 single API request
@@ -51,6 +53,7 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
   const [isProcessing, setIsProcessing] = useState(false);
   const [isDeadlinePassed, setIsDeadlinePassed] = useState(false);
   
+  const { options, isLoading: isLoadingLevels } = useLevelOptions(player.id, isOpen);
   const [showIl60Form, setShowIl60Form] = useState(false);
   const [retroDate, setRetroDate] = useState("");
 
@@ -105,19 +108,16 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
         </button>
 
         {isOpen && (
-          <>
-            <div className="fixed inset-0 z-40" onClick={(e) => { e.stopPropagation(); setIsOpen(false); }} />
-            <div className={`absolute right-0 w-48 bg-white rounded-xl shadow-xl border border-slate-200 z-50 overflow-hidden py-1 ${
-              dropUp ? 'bottom-full mb-2' : 'top-full mt-2'
-            }`}>
-              <div className="px-3 py-1.5 text-[10px] font-black uppercase text-slate-400 tracking-wider">Assign to Level</div>
-              
-              <button onClick={(e) => { e.stopPropagation(); if (!myTeamId) return alert("You must be assigned to a franchise."); handleAction({ teamId: myTeamId, level: 'MLB', status: 'ACTIVE' }); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 text-left"><ArrowUpCircle size={14} className="text-emerald-500" /> Add to MLB</button>
-              <button onClick={(e) => { e.stopPropagation(); if (!myTeamId) return alert("You must be assigned to a franchise."); handleAction({ teamId: myTeamId, level: 'AAA', status: 'ACTIVE' }); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 text-left"><ArrowDownCircle size={14} className="text-orange-500" /> Add to AAA</button>
-              <button onClick={(e) => { e.stopPropagation(); if (!myTeamId) return alert("You must be assigned to a franchise."); handleAction({ teamId: myTeamId, level: 'AA', status: 'ACTIVE' }); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 text-left"><ArrowDownCircle size={14} className="text-orange-500" /> Add to AA</button>
-              <button onClick={(e) => { e.stopPropagation(); if (!myTeamId) return alert("You must be assigned to a franchise."); handleAction({ teamId: myTeamId, level: 'A', status: 'ACTIVE' }); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 text-left"><ArrowDownCircle size={14} className="text-orange-500" /> Add to A</button>
-            </div>
-          </>
+          <MenuPanel align="right" dropUp={dropUp} onClose={() => setIsOpen(false)}>
+            <div className="px-3 py-1.5 text-[10px] font-black uppercase text-slate-400 tracking-wider">Assign to Level</div>
+            
+            <LevelMenuItems
+              levels={legalLevels(options)}
+              isLoading={isLoadingLevels}
+              label={(level) => `Add to ${level}`}
+              onChoose={(level) => handleAction({ teamId: myTeamId, level, status: 'ACTIVE' })}
+            />
+          </MenuPanel>
         )}
       </div>
     );
@@ -158,6 +158,9 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
   // 🚨 STATE 3: MY TEAM (Show Management Dropdown)
   const isIL60Locked = player.status === 'IL_60' && player.il60UnlockDate && new Date(player.il60UnlockDate) > new Date();
 
+  const { levels, activate } = manageChoices(player, options);
+  const mustChooseLevel = activate === 'choose-level';
+
   return (
     <div className="relative">
       <button 
@@ -173,121 +176,103 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
       </button>
 
       {isOpen && (
-        <>
-          <div className="fixed inset-0 z-40" onClick={(e) => { e.stopPropagation(); setIsOpen(false); }} />
-          
-          <div className={`absolute right-0 w-56 bg-white rounded-xl shadow-xl border border-slate-200 z-50 overflow-hidden py-1 ${
-            dropUp ? 'bottom-full mb-2' : 'top-full mt-2'
-          }`}>
-            
-            {isIL60Locked ? (
-              <>
-                <div className="px-3 py-3 bg-red-50 border-b border-red-100 text-center">
-                  <Lock size={16} className="text-red-600 mx-auto mb-1" />
-                  <p className="text-[10px] font-black uppercase text-red-800 tracking-wider mb-2">Locked on 60-Day IL</p>
-                  
-                  <div className="flex flex-col gap-1 bg-white/60 rounded p-1.5 border border-red-100">
-                    <p className="text-[10px] text-red-700 flex justify-between">
-                      <span className="font-bold">Placed:</span> 
-                      <span>{new Date(new Date(player.il60UnlockDate).getTime() - (60 * 24 * 60 * 60 * 1000)).toLocaleDateString()}</span>
-                    </p>
-                    <p className="text-[10px] text-red-700 flex justify-between">
-                      <span className="font-bold">Eligible:</span> 
-                      <span>{new Date(player.il60UnlockDate).toLocaleDateString()}</span>
-                    </p>
+        <MenuPanel align="right" dropUp={dropUp} onClose={() => setIsOpen(false)}>
+          {isIL60Locked ? (
+            <>
+              <div className="px-3 py-3 bg-red-50 border-b border-red-100 text-center">
+                <Lock size={16} className="text-red-600 mx-auto mb-1" />
+                <p className="text-[10px] font-black uppercase text-red-800 tracking-wider mb-2">Locked on 60-Day IL</p>
+                
+                <div className="flex flex-col gap-1 bg-white/60 rounded p-1.5 border border-red-100">
+                  <p className="text-[10px] text-red-700 flex justify-between">
+                    <span className="font-bold">Placed:</span> 
+                    <span>{new Date(new Date(player.il60UnlockDate).getTime() - (60 * 24 * 60 * 60 * 1000)).toLocaleDateString()}</span>
+                  </p>
+                  <p className="text-[10px] text-red-700 flex justify-between">
+                    <span className="font-bold">Eligible:</span> 
+                    <span>{new Date(player.il60UnlockDate).toLocaleDateString()}</span>
+                  </p>
+                </div>
+              </div>
+              <div className="pt-1">
+                <button onClick={() => handleAction({ teamId: null })} className="w-full flex items-center justify-center gap-2 px-3 py-2 text-sm text-red-600 hover:bg-red-50 font-bold">
+                  <UserMinus size={14} /> Drop Player
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              {(isLoadingLevels || levels.length > 0) && (
+                <div className="px-3 py-1.5 text-[10px] font-black uppercase text-slate-400 tracking-wider">
+                  {!isLoadingLevels && mustChooseLevel ? 'Activate to…' : 'Level Assignment'}
+                </div>
+              )}
+              <LevelMenuItems
+                levels={levels}
+                isLoading={isLoadingLevels}
+                label={(level) => (mustChooseLevel ? `Activate to ${level}` : level === 'MLB' ? 'Promote to MLB' : `Assign to ${level}`)}
+                onChoose={(level) => handleAction(mustChooseLevel ? { level, status: 'ACTIVE' } : { level })}
+              />
+
+              <div className="px-3 py-1.5 text-[10px] font-black uppercase text-slate-400 tracking-wider mt-1 border-t border-slate-100">Status</div>
+              
+              {!isLoadingLevels && activate === 'at-level' && (
+                <button onClick={() => handleAction({ status: 'ACTIVE' })} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 text-left">
+                  <ArrowUpCircle size={14} className="text-blue-500" /> Set Active
+                </button>
+              )}
+              {player.status !== 'NA' && (
+                <button onClick={() => handleAction({ status: 'NA' })} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 text-left">
+                  <Ban size={14} className="text-slate-400" /> Move to NA
+                </button>
+              )}
+              {player.status !== 'IL' && (
+                <button onClick={() => handleAction({ status: 'IL' })} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 text-left">
+                  <Stethoscope size={14} className="text-red-500" /> Move to IL
+                </button>
+              )}
+              
+              {player.status !== 'IL_60' && !showIl60Form && (
+                <button onClick={(e) => { e.stopPropagation(); setShowIl60Form(true); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 text-left">
+                  <Stethoscope size={14} className="text-red-700" /> Move to 60-Day IL
+                </button>
+              )}
+
+              {showIl60Form && (
+                <div className="px-3 py-2 bg-red-50 border-t border-b border-red-100 mt-1">
+                  <label className="text-[10px] font-bold uppercase text-red-800 mb-1 block">Retroactive Date (Optional)</label>
+                  <input 
+                    type="date" 
+                    className="w-full text-xs p-1.5 border border-red-200 rounded mb-2 outline-none focus:border-red-400"
+                    value={retroDate}
+                    onChange={(e) => setRetroDate(e.target.value)}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                  <div className="flex gap-2">
+                    <button 
+                      onClick={() => handleAction({ status: 'IL_60', retroactiveDate: retroDate || undefined })}
+                      className="flex-1 bg-red-700 text-white text-[11px] font-bold py-1.5 rounded hover:bg-red-800 transition-colors"
+                    >
+                      Confirm
+                    </button>
+                    <button 
+                      onClick={(e) => { e.stopPropagation(); setShowIl60Form(false); }}
+                      className="flex-1 bg-white text-slate-600 text-[11px] font-bold py-1.5 rounded border border-slate-200 hover:bg-slate-50 transition-colors"
+                    >
+                      Cancel
+                    </button>
                   </div>
                 </div>
-                <div className="pt-1">
-                  <button onClick={() => handleAction({ teamId: null })} className="w-full flex items-center justify-center gap-2 px-3 py-2 text-sm text-red-600 hover:bg-red-50 font-bold">
-                    <UserMinus size={14} /> Drop Player
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="px-3 py-1.5 text-[10px] font-black uppercase text-slate-400 tracking-wider">Level Assignment</div>
-                
-                {player.level !== 'MLB' && (
-                  <button onClick={() => handleAction({ level: 'MLB' })} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 text-left">
-                    <ArrowUpCircle size={14} className="text-green-500" /> Promote to MLB
-                  </button>
-                )}
-                {player.level !== 'AAA' && (
-                  <button onClick={() => handleAction({ level: 'AAA' })} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 text-left">
-                    <ArrowDownCircle size={14} className="text-orange-500" /> Assign to AAA
-                  </button>
-                )}
-                {player.level !== 'AA' && (
-                  <button onClick={() => handleAction({ level: 'AA' })} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 text-left">
-                    <ArrowDownCircle size={14} className="text-orange-500" /> Assign to AA
-                  </button>
-                )}
-                {player.level !== 'A' && (
-                  <button onClick={() => handleAction({ level: 'A' })} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 text-left">
-                    <ArrowDownCircle size={14} className="text-orange-500" /> Assign to A
-                  </button>
-                )}
+              )}
 
-                <div className="px-3 py-1.5 text-[10px] font-black uppercase text-slate-400 tracking-wider mt-1 border-t border-slate-100">Status</div>
-                
-                {player.status !== 'ACTIVE' && (
-                  <button onClick={() => handleAction({ status: 'ACTIVE' })} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 text-left">
-                    <ArrowUpCircle size={14} className="text-blue-500" /> Set Active
-                  </button>
-                )}
-                {player.status !== 'NA' && (
-                  <button onClick={() => handleAction({ status: 'NA' })} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 text-left">
-                    <Ban size={14} className="text-slate-400" /> Move to NA
-                  </button>
-                )}
-                {player.status !== 'IL' && (
-                  <button onClick={() => handleAction({ status: 'IL' })} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 text-left">
-                    <Stethoscope size={14} className="text-red-500" /> Move to IL
-                  </button>
-                )}
-                
-                {player.status !== 'IL_60' && !showIl60Form && (
-                  <button onClick={(e) => { e.stopPropagation(); setShowIl60Form(true); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 text-left">
-                    <Stethoscope size={14} className="text-red-700" /> Move to 60-Day IL
-                  </button>
-                )}
-
-                {showIl60Form && (
-                  <div className="px-3 py-2 bg-red-50 border-t border-b border-red-100 mt-1">
-                    <label className="text-[10px] font-bold uppercase text-red-800 mb-1 block">Retroactive Date (Optional)</label>
-                    <input 
-                      type="date" 
-                      className="w-full text-xs p-1.5 border border-red-200 rounded mb-2 outline-none focus:border-red-400"
-                      value={retroDate}
-                      onChange={(e) => setRetroDate(e.target.value)}
-                      onClick={(e) => e.stopPropagation()}
-                    />
-                    <div className="flex gap-2">
-                      <button 
-                        onClick={() => handleAction({ status: 'IL_60', retroactiveDate: retroDate || undefined })}
-                        className="flex-1 bg-red-700 text-white text-[11px] font-bold py-1.5 rounded hover:bg-red-800 transition-colors"
-                      >
-                        Confirm
-                      </button>
-                      <button 
-                        onClick={(e) => { e.stopPropagation(); setShowIl60Form(false); }}
-                        className="flex-1 bg-white text-slate-600 text-[11px] font-bold py-1.5 rounded border border-slate-200 hover:bg-slate-50 transition-colors"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <div className="border-t border-slate-100 mt-1 pt-1">
-                  <button onClick={() => handleAction({ teamId: null })} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-600 hover:bg-red-50 font-medium text-left">
-                    <UserMinus size={14} /> Drop Player
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </>
+              <div className="border-t border-slate-100 mt-1 pt-1">
+                <button onClick={() => handleAction({ teamId: null })} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-600 hover:bg-red-50 font-medium text-left">
+                  <UserMinus size={14} /> Drop Player
+                </button>
+              </div>
+            </>
+          )}
+        </MenuPanel>
       )}
     </div>
   );
