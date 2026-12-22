@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Viewer } from '@/server/auth';
-import { makeLeagueSettings, makeManager, makePlayer, makeTeam } from '@/server/test/factories';
+import { makeLeagueSettings, makeManager, makePick, makePlayer, makeTeam } from '@/server/test/factories';
 import { proposeTrade, type Actor } from './engine';
-import { withTradeLocks } from './lock-view';
+import { withPickTradeLocks, withTradeLocks } from './lock-view';
 
 let A: Actor, B: Actor, C: Actor, traded: string, dropped: string, free: string, tradeId: string;
 
@@ -61,5 +61,39 @@ describe('withTradeLocks', () => {
   it('shows no lock once the offer has expired', async () => {
     await offer(new Date(Date.now() - 3 * 24 * 60 * 60 * 1000));
     expect(await view(viewer(A))).toEqual([[false, null], [false, null], [false, null]]);
+  });
+});
+
+describe('withPickTradeLocks', () => {
+  let mine: string, theirs: string, spare: string;
+
+  // A offers its pick to B and asks for B's pick in return. A has approved by proposing; B hasn't.
+  const pickSwap = async () => {
+    [mine, spare] = [(await makePick(A.teamId)).id, (await makePick(A.teamId, { round: 2 })).id];
+    theirs = (await makePick(B.teamId)).id;
+    const assets = [
+      { fromTeamId: A.teamId, toTeamId: B.teamId, draftPickId: mine },
+      { fromTeamId: B.teamId, toTeamId: A.teamId, draftPickId: theirs },
+    ];
+    tradeId = (await proposeTrade(A, { initiatingTeamId: A.teamId, assets, expiresInDays: 1 })).id;
+  };
+  const view = async (v: Viewer | null) =>
+    (await withPickTradeLocks([{ id: mine }, { id: theirs }, { id: spare }], v)).map((r) => [r.isTradeLocked, r.pendingTradeId]);
+
+  it('locks an offered pick, linked for both teams in the trade', async () => {
+    await pickSwap();
+    expect((await view(viewer(A)))[0]).toEqual([true, tradeId]);
+    expect((await view(viewer(B)))[0]).toEqual([true, tradeId]);
+  });
+
+  it("leaves a pick asked for unlocked until its team approves, and other picks alone", async () => {
+    await pickSwap();
+    expect((await view(viewer(A))).slice(1)).toEqual([[false, null], [false, null]]);
+  });
+
+  it('gives teams outside the trade, and signed-out visitors, no link', async () => {
+    await pickSwap();
+    expect((await view(viewer(C)))[0]).toEqual([true, null]);
+    expect((await view(null))[0]).toEqual([true, null]);
   });
 });

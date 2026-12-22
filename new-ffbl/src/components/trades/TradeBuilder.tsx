@@ -22,6 +22,8 @@ import DraggableAsset from './DraggableAsset';
 import TradeSummary from './TradeSummary';
 import CorrespondingMovesModal from './CorrespondingMovesModal';
 import { checkNeedsCorrespondingMoves } from '@/lib/trade-utils';
+import { pickLabel } from '@/lib/picks';
+import { builderSetup } from '@/lib/trade-builder-setup';
 
 export type UIAsset = {
   id: string;             
@@ -41,6 +43,7 @@ interface Props {
   addPlayerId?: string;
   addPickId?: string; 
   partnerTeamId?: string; 
+  viewerTeamId: string | null;
 }
 
 // The drop target is the zone under the pointer. closestCenter picked the zone whose
@@ -51,7 +54,7 @@ const pointerFirstCollision: CollisionDetection = (args) => {
   return underPointer.length > 0 ? underPointer : rectIntersection(args);
 };
 
-export default function TradeBuilder({ initialTeams, initialPlayers, initialPicks, initialCounterTrade, addPlayerId, addPickId, partnerTeamId }: Props) {
+export default function TradeBuilder({ initialTeams, initialPlayers, initialPicks, initialCounterTrade, addPlayerId, addPickId, partnerTeamId, viewerTeamId }: Props) {
   const router = useRouter();
   // A drag only starts after 5px of movement, so a plain click doesn't count as a
   // zero-distance drag. Keep KeyboardSensor, because passing `sensors` replaces the defaults.
@@ -84,82 +87,54 @@ export default function TradeBuilder({ initialTeams, initialPlayers, initialPick
       .catch(err => console.error("Failed to fetch settings", err));
   }, []);
 
-  const CURRENT_USER_TEAM_ID = (session?.user as any)?.teamId || '';
+  // From the server, so a direct link works before the session has loaded here (RH19).
+  const CURRENT_USER_TEAM_ID = viewerTeamId ?? '';
   // Proposing is the team's approval, so only its primary manager can (decided 2026-12-18).
   const canPropose = session?.user?.isPrimaryManager ?? false;
 
-  const [assets, setAssets] = useState<UIAsset[]>(() => {
-    const getZone = (type: string, dbId: string, isLocked: boolean) => {
-      if (isLocked) return 'roster';
-      // 1. Counter Trade Logic
-      if (initialCounterTrade) {
-        const foundAsset = initialCounterTrade.assets.find((a: any) => 
-          (type === 'PLAYER' && a.playerId === dbId) || 
-          (type === 'PICK' && a.draftPickId === dbId)
-        );
-        if (foundAsset) return `trade-block-${foundAsset.toTeamId}`;
-      }
-      // 2. Add Player Logic (Receiving)
-      if (addPlayerId && type === 'PLAYER' && dbId === addPlayerId) {
-         return `trade-block-${CURRENT_USER_TEAM_ID}`;
-      }
-      // 3. Add Pick Logic (Trading Away)
-      if (addPickId && type === 'PICK' && dbId === addPickId && partnerTeamId) {
-         return `trade-block-${partnerTeamId}`; 
-      }
-      return 'roster';
-    };
+  // Where the builder starts, from the link that opened it (see trade-builder-setup).
+  const [setup] = useState(() =>
+    builderSetup({
+      viewerTeamId: CURRENT_USER_TEAM_ID,
+      teams: initialTeams,
+      players: initialPlayers,
+      picks: initialPicks,
+      counter: initialCounterTrade,
+      addPlayerId,
+      addPickId,
+      partnerTeamId,
+    }),
+  );
 
+  const [assets, setAssets] = useState<UIAsset[]>(() => {
     const playerAssets: UIAsset[] = initialPlayers.map(p => ({
       id: `player-${p.id}`,
       type: 'PLAYER',
       dbId: p.id,
       name: `${p.firstName} ${p.lastName}`,
       sourceTeamId: p.teamId,
-      currentZone: getZone('PLAYER', p.id, p.isTradeLocked),
+      currentZone: setup.zoneOf('PLAYER', p.id, p.isTradeLocked),
       meta: p,
     }));
 
-    const pickAssets: UIAsset[] = initialPicks.map(dp => ({
-      id: `pick-${dp.id}`,
-      type: 'PICK',
-      dbId: dp.id,
-      name: `${dp.year} Round ${dp.round}`,
-      sourceTeamId: dp.currentOwnerId,
-      currentZone: getZone('PICK', dp.id, dp.isTradeLocked),
-      meta: {
-        ...dp,
-        originalTeamName: initialTeams.find(t => t.id === dp.originalOwnerId)?.name || 'Unknown Team'
-      },
-    }));
+    const pickAssets: UIAsset[] = initialPicks.map(dp => {
+      const originalTeamName = initialTeams.find(t => t.id === dp.originalOwnerId)?.name;
+      return {
+        id: `pick-${dp.id}`,
+        type: 'PICK',
+        dbId: dp.id,
+        name: pickLabel(dp, originalTeamName),
+        sourceTeamId: dp.currentOwnerId,
+        currentZone: setup.zoneOf('PICK', dp.id, dp.isTradeLocked),
+        meta: { ...dp, originalTeamName: originalTeamName || 'Unknown Team' },
+      };
+    });
 
     return [...playerAssets, ...pickAssets];
   });
   
-  const [involvedTeamIds, setInvolvedTeamIds] = useState<string[]>(() => {
-    if (initialCounterTrade) {
-      const allTeams = initialCounterTrade.assets.flatMap((a: any) => [a.fromTeamId, a.toTeamId]);
-      const uniqueTeams = Array.from(new Set(allTeams)) as string[];
-      if (!uniqueTeams.includes(CURRENT_USER_TEAM_ID)) uniqueTeams.push(CURRENT_USER_TEAM_ID);
-      return uniqueTeams;
-    }
-
-    if (partnerTeamId && partnerTeamId !== CURRENT_USER_TEAM_ID) {
-      return [CURRENT_USER_TEAM_ID, partnerTeamId];
-    }
-
-    if (addPlayerId) {
-      const targetPlayer = initialPlayers.find(p => p.id === addPlayerId);
-      if (targetPlayer && targetPlayer.teamId !== CURRENT_USER_TEAM_ID) {
-        return [CURRENT_USER_TEAM_ID, targetPlayer.teamId];
-      }
-    }
-
-    return [CURRENT_USER_TEAM_ID];
-  });
-
-  const defaultOpponentId = initialTeams.find(t => t.id !== CURRENT_USER_TEAM_ID)?.id || '';
-  const [viewingTeamId, setViewingTeamId] = useState(defaultOpponentId);
+  const [involvedTeamIds, setInvolvedTeamIds] = useState<string[]>(setup.involvedTeamIds);
+  const [viewingTeamId, setViewingTeamId] = useState(setup.viewingTeamId);
   const [activeAsset, setActiveAsset] = useState<UIAsset | null>(null);
   
   const [assetFilter, setAssetFilter] = useState<'ALL' | 'MAJORS' | 'MINORS' | 'PICKS'>('ALL');

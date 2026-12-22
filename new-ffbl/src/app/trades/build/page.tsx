@@ -1,6 +1,7 @@
 // src/app/trades/build/page.tsx
 import { prisma } from '@/lib/prisma';
 import TradeBuilder from '@/components/trades/TradeBuilder';
+import { getViewer } from '@/server/auth';
 import { liveLocks } from '@/server/trades/locks';
 
 export default async function TradeBuildPage({ 
@@ -10,6 +11,7 @@ export default async function TradeBuildPage({
   searchParams: Promise<{ counter?: string, addPlayer?: string, addPick?: string, partner?: string }> 
 }) {
   const resolvedParams = await searchParams;
+  const viewer = await getViewer();
   const counterTradeId = resolvedParams.counter;
   const addPlayerId = resolvedParams.addPlayer; 
   const addPickId = resolvedParams.addPick;
@@ -55,6 +57,7 @@ export default async function TradeBuildPage({
         addPlayerId={addPlayerId} 
         addPickId={addPickId}
         partnerTeamId={partnerTeamId}
+        viewerTeamId={viewer?.teamId ?? null}
       />
     </div>
   );

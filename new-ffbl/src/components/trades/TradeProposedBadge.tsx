@@ -1,3 +1,6 @@
+// A client component: the link stops its click reaching the row behind it.
+"use client";
+
 import Link from 'next/link';
 import { ChevronRight, Lock } from 'lucide-react';
 

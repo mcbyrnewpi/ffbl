@@ -1,23 +1,22 @@
 import { prisma } from '@/lib/prisma';
 import DraftPicksTable from "@/components/teams/DraftPicksTable";
+import { getViewer } from '@/server/auth';
+import { withPickTradeLocks } from '@/server/trades/lock-view';
 
 export default async function DraftCapitalPage({ params }: { params: Promise<{ teamId: string }> }) {
-  // Await the params per Next 15 rules
   const { teamId } = await params;
+  const viewer = await getViewer();
 
   // Fetch all draft picks currently owned by this team
-  const picks = await prisma.draftPick.findMany({
-    where: {
-      currentOwnerId: teamId,
-    },
-    include: {
-      originalOwner: true, // We need this so the table can display the original franchise name
-    },
-    orderBy: [
-      { year: 'asc' },
-      { round: 'asc' },
-    ],
-  });
+  const [picks, settings] = await Promise.all([
+    prisma.draftPick.findMany({
+      where: { currentOwnerId: teamId },
+      include: { originalOwner: { select: { name: true } } },
+      orderBy: [{ year: 'asc' }, { round: 'asc' }],
+    }),
+    prisma.leagueSettings.findUnique({ where: { id: 1 }, select: { tradeDeadline: true } }),
+  ]);
+  const now = new Date();
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -32,8 +31,11 @@ export default async function DraftCapitalPage({ params }: { params: Promise<{ t
         </div>
       </div>
 
-      {/* Render your pre-built component! */}
-      <DraftPicksTable picks={picks} currentTeamId={teamId} />
+      <DraftPicksTable
+        picks={await withPickTradeLocks(picks, viewer, now)}
+        viewerTeamId={viewer?.teamId ?? null}
+        deadlinePassed={Boolean(settings?.tradeDeadline && now > settings.tradeDeadline)}
+      />
       
     </div>
   );
