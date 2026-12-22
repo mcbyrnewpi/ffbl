@@ -1,6 +1,7 @@
 // src/app/api/transactions/route.ts
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { pickTradeName } from '@/lib/picks';
 import { TransType } from '@prisma/client';
 
 export async function GET(request: Request) {
@@ -118,8 +119,7 @@ export async function GET(request: Request) {
         if (t.player) {
           assetName = `${t.player.firstName} ${t.player.lastName}`;
         } else if (t.draftPick) {
-          const origTeam = t.draftPick.originalOwner?.name || 'Unknown Team';
-          assetName = `${t.draftPick.year} Round ${t.draftPick.round} Pick (${origTeam})`;
+          assetName = pickTradeName(t.draftPick, t.draftPick.originalOwner?.name);
         }
 
         return {

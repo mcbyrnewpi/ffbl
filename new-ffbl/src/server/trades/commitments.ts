@@ -4,6 +4,7 @@
 // lock rule in locks.ts, read from the live trades, never from the `isTradeLocked` cache:
 // the cache stays true after an offer passes its expiry.
 import { TradeCancelReason, TradeStatus, type Prisma } from '@prisma/client';
+import { pickTradeName } from '@/lib/picks';
 import { badRequest, conflict } from '@/server/http';
 import { liveLocks, loadLiveTrades, tradeLockIds } from './locks';
 import type { TradeAssetInput } from './schemas';
@@ -13,7 +14,7 @@ type AssetIds = { playerIds: Iterable<string>; pickIds: Iterable<string> };
 type AssetRef = Pick<TradeAssetInput, 'fromTeamId' | 'playerId' | 'draftPickId'>;
 
 const playerLabel = (p: { firstName: string; lastName: string }) => `${p.firstName} ${p.lastName}`;
-const pickLabel = (k: { year: number; round: number }) => `The ${k.year} round ${k.round} pick`;
+
 
 /**
  * Every asset must belong to the team giving it up, and picks must be unused. Without
@@ -33,7 +34,7 @@ export async function assertOwned(tx: Tx, assets: AssetRef[]): Promise<void> {
   });
   const picks = await tx.draftPick.findMany({
     where: { id: { in: pickIds } },
-    select: { id: true, year: true, round: true, currentOwnerId: true, playerId: true },
+    select: { id: true, year: true, round: true, currentOwnerId: true, playerId: true, originalOwner: { select: { name: true } } },
   });
   const playerById = new Map(players.map((p) => [p.id, p]));
   const pickById = new Map(picks.map((k) => [k.id, k]));
@@ -47,8 +48,8 @@ export async function assertOwned(tx: Tx, assets: AssetRef[]): Promise<void> {
     if (asset.draftPickId) {
       const pick = pickById.get(asset.draftPickId);
       if (!pick) throw badRequest('A draft pick in this trade does not exist.');
-      if (pick.currentOwnerId !== asset.fromTeamId) throw conflict(`${pickLabel(pick)} is not owned by the team trading it away.`);
-      if (pick.playerId) throw conflict(`${pickLabel(pick)} has already been used.`);
+      if (pick.currentOwnerId !== asset.fromTeamId) throw conflict(`${pickTradeName(pick, pick.originalOwner.name)} is not owned by the team trading it away.`);
+      if (pick.playerId) throw conflict(`${pickTradeName(pick, pick.originalOwner.name)} has already been used.`);
     }
   }
 }
@@ -71,8 +72,11 @@ export async function assertNotCommitted(
     label = playerLabel(player);
     ownerId = player.teamId;
   } else {
-    const pick = await tx.draftPick.findUniqueOrThrow({ where: { id: pickId }, select: { year: true, round: true, currentOwnerId: true } });
-    label = pickLabel(pick);
+    const pick = await tx.draftPick.findUniqueOrThrow({
+      where: { id: pickId },
+      select: { year: true, round: true, currentOwnerId: true, originalOwner: { select: { name: true } } },
+    });
+    label = pickTradeName(pick, pick.originalOwner.name);
     ownerId = pick.currentOwnerId;
   }
 

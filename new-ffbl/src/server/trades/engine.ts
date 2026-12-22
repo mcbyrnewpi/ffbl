@@ -13,6 +13,7 @@ import { checkLimits, countRoster } from '@/server/roster/limits';
 import { assertNotCommitted, assertOwned, cancelConflictingTrades } from './commitments';
 import { recomputeLocks, tradeLockIds } from './locks';
 import { applyMoves, applyPlacements, findMoveProblem } from './moves';
+import { pickTradeName } from '@/lib/picks';
 import { projectRoster } from './projection';
 import {
   movePlayerIds,
@@ -81,7 +82,6 @@ const HELD_NO_BACKING_OUT =
 const closed = (status: TradeStatus) =>
   conflict(status === TradeStatus.EXPIRED ? 'This offer has expired.' : `This trade is already ${status}.`);
 
-const ordinal = (n: number) => ['st', 'nd', 'rd'][(((n + 90) % 100) - 10) % 10 - 1] || 'th';
 
 /** The names as they are now, one per asset in order, so old trades read as they happened. */
 async function nameSnapshots(
@@ -102,7 +102,7 @@ async function nameSnapshots(
   });
   const teamName = new Map(teams.map((t) => [t.id, t.name]));
   const playerName = new Map(players.map((p) => [p.id, `${p.firstName} ${p.lastName}`]));
-  const pickName = new Map(picks.map((p) => [p.id, `${p.year} ${p.round}${ordinal(p.round)} Round Pick (${p.originalOwner.name})`]));
+  const pickName = new Map(picks.map((p) => [p.id, pickTradeName(p, p.originalOwner.name)]));
 
   return assets.map((a) => ({
     fromTeamNameSnapshot: teamName.get(a.fromTeamId) ?? 'Unknown Team',

@@ -574,7 +574,7 @@ model TradeAsset {
   fromTeamNameSnapshot String?
   toTeamNameSnapshot   String?
   playerNameSnapshot   String?
-  pickNameSnapshot     String? // e.g., "2027 1st Round Pick (Bridge Four)"
+  pickNameSnapshot     String? // e.g., "Bridge Four's 2027 1st" (lib/picks pickTradeName)
 
   // An asset can be a player OR a draft pick
   playerId String?

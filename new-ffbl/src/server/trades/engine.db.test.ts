@@ -322,6 +322,21 @@ describe('proposing only what a team really has', () => {
   });
 });
 
+describe('pick names', () => {
+  it("stores each pick by its original team's name, which doesn't change as it's traded", async () => {
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [pickTo(A, kA, B), pickTo(B, kB, A)] });
+    const names = await prisma.tradeAsset.findMany({ where: { tradeId: trade.id }, select: { pickNameSnapshot: true } });
+    expect(names.map((n) => n.pickNameSnapshot).sort()).toEqual(["Bridge Four's 2027 1st", "Bullet Club's 2027 1st"]);
+  });
+
+  it('names a pick the same way when refusing it', async () => {
+    await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [pickTo(A, kA, B)] });
+    expect(await message(proposeTrade(C, { initiatingTeamId: C.teamId, assets: [pickTo(A, kA, C)] }))).toMatch(
+      /^Bridge Four's 2027 1st is in a proposed trade/,
+    );
+  });
+});
+
 describe('one live commitment per asset (T7)', () => {
   it('refuses a second outgoing offer with the same player or pick', async () => {
     await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B), pickTo(A, kA, B)] });

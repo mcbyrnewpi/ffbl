@@ -37,7 +37,7 @@ export async function GET(
       const toTeamName = teamMap[asset.toTeamId];
       const assetName = asset.player 
         ? `${(asset.player as any).firstName} ${(asset.player as any).lastName}` 
-        : `a ${asset.draftPick?.year} Round ${asset.draftPick?.round} Pick`;
+        : (asset.pickNameSnapshot ?? 'a draft pick');
         
       if (!groupedAssets[toTeamName]) {
         groupedAssets[toTeamName] = [];

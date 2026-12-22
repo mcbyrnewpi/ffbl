@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickAction, pickCardText, pickLabel, pickName } from './picks';
+import { pickAction, pickCardText, pickLabel, pickName, pickTradeName } from './picks';
 
 describe('pickName', () => {
   it.each([
@@ -74,5 +74,19 @@ describe('pickCardText', () => {
 
   it('says Draft Pick when the original team is unknown', () => {
     expect(pickCardText(pick, null).subtitle).toBe('Draft Pick');
+  });
+});
+
+describe('pickTradeName', () => {
+  it("names the pick by its original team, which doesn't change as it's traded", () => {
+    expect(pickTradeName({ year: 2028, round: 3 }, 'Bullet Club')).toBe("Bullet Club's 2028 3rd");
+  });
+
+  it('uses a bare apostrophe for a team name ending in s', () => {
+    expect(pickTradeName({ year: 2027, round: 1 }, 'Chinballs')).toBe("Chinballs' 2027 1st");
+  });
+
+  it('falls back to the year and round when the original team is unknown', () => {
+    expect(pickTradeName({ year: 2027, round: 1 }, null)).toBe('2027 1st');
   });
 });

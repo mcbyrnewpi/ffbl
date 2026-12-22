@@ -19,6 +19,17 @@ export function pickLabel(
 }
 
 /**
+ * "Bullet Club's 2028 3rd": the name trades, history and messages use. A pick changes hands,
+ * so it's named by its original team, which never changes ("via" would repeat the team it
+ * came from). Team names ending in s take a bare apostrophe: "Chinballs' 2027 1st".
+ */
+export function pickTradeName(pick: { year: number; round: number }, originalTeamName: string | null | undefined): string {
+  const name = pickName(pick);
+  if (!originalTeamName) return name;
+  return `${originalTeamName}${originalTeamName.endsWith('s') ? "'" : "'s"} ${name}`;
+}
+
+/**
  * The builder's asset cards are too narrow for the full label, so the title is just the
  * year and round, and the line below names the original team ("via" when it's been traded).
  */
