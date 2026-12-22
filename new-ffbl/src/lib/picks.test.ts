@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickAction, pickLabel, pickName } from './picks';
+import { pickAction, pickCardText, pickLabel, pickName } from './picks';
 
 describe('pickName', () => {
   it.each([
@@ -58,5 +58,21 @@ describe('pickAction', () => {
   it('shows nothing to visitors without a team, locked or not, like player rows', () => {
     expect(pickAction(pick, { ...open, viewerTeamId: null })).toBe('none');
     expect(pickAction({ ...pick, isTradeLocked: true }, { ...open, viewerTeamId: null })).toBe('none');
+  });
+});
+
+describe('pickCardText', () => {
+  const pick = { year: 2027, round: 1, originalOwnerId: 'monks', currentOwnerId: 'monks' };
+
+  it('keeps the title short for the narrow builder cards, with the original team below', () => {
+    expect(pickCardText(pick, "Monk's Café")).toEqual({ title: '2027 1st', subtitle: "Monk's Café" });
+  });
+
+  it("says where another team's pick came from", () => {
+    expect(pickCardText({ ...pick, currentOwnerId: 'bullets' }, "Monk's Café")).toEqual({ title: '2027 1st', subtitle: "via Monk's Café" });
+  });
+
+  it('says Draft Pick when the original team is unknown', () => {
+    expect(pickCardText(pick, null).subtitle).toBe('Draft Pick');
   });
 });

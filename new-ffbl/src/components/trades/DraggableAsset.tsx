@@ -2,6 +2,7 @@ import { useDraggable } from '@dnd-kit/core';
 import { useState, useEffect } from 'react';
 import { Lock } from 'lucide-react';
 import PlayerHeadshot from '../teams/PlayerHeadshot';
+import { pickCardText } from '@/lib/picks';
 
 export default function DraggableAsset({ 
   asset, 
@@ -53,6 +54,8 @@ export default function DraggableAsset({
 
   // 🎯 DRAFT PICK RENDER
   if (asset.type === 'PICK') {
+    // The full name ("2027 1st · via Monk's Café") doesn't fit the card; the review shows it.
+    const card = asset.meta ? pickCardText(asset.meta, asset.meta.originalTeamName) : { title: asset.name, subtitle: 'Draft Pick' };
     return (
       <div 
         ref={setNodeRef} {...listeners} {...attributes}
@@ -63,8 +66,8 @@ export default function DraggableAsset({
               🎯
             </div>
             <div className="min-w-0">
-              <div className={`font-bold text-[11px] md:text-xs ${nameColor} truncate`}>{asset.name}</div>
-              <div className="text-[8px] font-bold text-slate-400 uppercase tracking-wider">{asset.meta?.originalTeamName ? `${asset.meta.originalTeamName}` : 'Draft Pick'}</div>
+              <div className={`font-bold text-[11px] md:text-xs ${nameColor} truncate`} title={asset.name}>{card.title}</div>
+              <div className="text-[8px] font-bold text-slate-400 uppercase tracking-wider truncate">{card.subtitle}</div>
               {lockNote}
             </div>
         </div>

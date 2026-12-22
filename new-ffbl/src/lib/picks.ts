@@ -19,6 +19,22 @@ export function pickLabel(
 }
 
 /**
+ * The builder's asset cards are too narrow for the full label, so the title is just the
+ * year and round, and the line below names the original team ("via" when it's been traded).
+ */
+export function pickCardText(
+  pick: { year: number; round: number; originalOwnerId: string; currentOwnerId: string },
+  originalTeamName: string | null | undefined,
+): { title: string; subtitle: string } {
+  const subtitle = !originalTeamName
+    ? 'Draft Pick'
+    : pick.originalOwnerId !== pick.currentOwnerId
+      ? `via ${originalTeamName}`
+      : originalTeamName;
+  return { title: pickName(pick), subtitle };
+}
+
+/**
  * What a pick row shows: a Trade button, the trade-closed note after the deadline, the
  * proposed-trade badge, or nothing. Visitors without a team see nothing, as on player rows.
  * Your own picks get no button: you offer them from the builder, as you do your players.
