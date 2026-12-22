@@ -63,7 +63,7 @@ Mark real secrets as **Sensitive** in Vercel. After changing any variable, **red
    ```bash
    npm run db:sync-mlb
    ```
-5. **Run it.** `npm run dev`. On the login page, use the **Dev Simulator** with any email in the `User` table. That provider exists only when `NODE_ENV=development`.
+5. **Run it.** `npm run dev`. On the login page, use the **Dev Simulator** with any email in the `User` table. That provider exists only when `NODE_ENV=development`. To try it from a phone on the same Wi-Fi, open `http://<this machine's IP>:3000` and add `ALLOWED_DEV_ORIGINS=<that IP>` to `.env.local` (comma-separated for more than one); without it the page loads but its scripts are blocked, so nothing is clickable.
 
 Day to day:
 
