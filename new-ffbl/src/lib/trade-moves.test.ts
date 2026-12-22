@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { choicesFromMoves, missingPlacements, needsMovesWindow, rosterAfter, toMoves, type MovesSettings } from './trade-moves';
+import { choicesFromMoves, missingPlacements, rosterAfter, toMoves, type MovesSettings } from './trade-moves';
 
 const SETTINGS: MovesSettings = { enforceRosterLimits: true, mlbLimit: 25, aaaLimit: 2, aaLimit: 6, aLimit: 6, ilLimit: 5, il60Limit: null, naLimit: 2 };
 const p = (id: string, level: string | null, status = 'ACTIVE') => ({ id, level, status });
@@ -53,23 +53,6 @@ describe('missingPlacements', () => {
     const incoming = [p('x', 'AAA'), p('y', 'AAA', 'IL'), p('z', null)];
     expect(missingPlacements(incoming, { x: 'AAA' })).toEqual(['z']);
     expect(missingPlacements(incoming, { x: '', z: 'MLB' })).toEqual(['x']);
-  });
-});
-
-describe('needsMovesWindow', () => {
-  const base = { roster: [p('a', 'AAA')], outgoingIds: [], settings: SETTINGS };
-
-  it('opens whenever an active player is coming in, so his level can be chosen', () => {
-    expect(needsMovesWindow({ ...base, incoming: [p('x', 'MLB')] })).toBe(true);
-  });
-
-  it('stays shut for picks only, or players arriving on a list, while the roster fits', () => {
-    expect(needsMovesWindow({ ...base, incoming: [] })).toBe(false);
-    expect(needsMovesWindow({ ...base, incoming: [p('x', 'MLB', 'IL')] })).toBe(false);
-  });
-
-  it('opens when the trade alone would put the roster over a limit', () => {
-    expect(needsMovesWindow({ ...base, incoming: [p('x', 'MLB', 'NA'), p('y', 'MLB', 'NA'), p('z', 'MLB', 'NA')] })).toBe(true);
   });
 });
 

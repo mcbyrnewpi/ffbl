@@ -1,7 +1,7 @@
-// Your corresponding moves, on the review step: where each incoming player plays, and what you
-// do to make room. Your roster is grouped by level, with the levels you'd be over first and
-// marked, so the players you need are easy to find. Counts update as you choose. Other teams
-// make their own moves when they accept.
+// Your corresponding moves, on the builder's review step and on the trade page when you accept:
+// where each incoming player plays, and what you do to make room. Your roster is grouped by
+// level, with the levels you'd be over first and marked, so the players you need are easy to
+// find. Counts update as you choose. Each team makes its own moves.
 //
 // Only the levels each player is eligible for are offered (`legalLevels`, from
 // /api/players/level-options: the rules the server enforces). If they fail to load, every
@@ -44,11 +44,13 @@ interface Props {
   options: Record<string, LevelOption[]> | null;
   /** The options are still loading: the level menus wait for them. */
   checking: boolean;
+  /** Show the moves without letting them change (a co-manager can't respond to trades). */
+  readOnly?: boolean;
   onOwn: (playerId: string, choice: OwnChoice) => void;
   onPlace: (playerId: string, level: Placement) => void;
 }
 
-export default function YourMoves({ incoming, roster, impact, overFromTrade, own, placements, missing, options, checking, onOwn, onPlace }: Props) {
+export default function YourMoves({ incoming, roster, impact, overFromTrade, own, placements, missing, options, checking, readOnly = false, onOwn, onPlace }: Props) {
   const levelsFor = (id: string) => legalLevels(options?.[id]);
   // Fixed when the step opens, so groups don't jump around as you fix them.
   const [order] = useState(() => [...GROUPS].sort((a, b) => Number(overFromTrade.includes(b.key)) - Number(overFromTrade.includes(a.key))));
@@ -70,7 +72,7 @@ export default function YourMoves({ incoming, roster, impact, overFromTrade, own
         <h3 id="your-moves" className="text-sm font-semibold text-slate-900">
           Your moves
         </h3>
-        <p className="mt-0.5 text-xs text-slate-600">Choose where incoming players play, and make room if you&apos;d be over. Other teams make their own moves when they accept.</p>
+        <p className="mt-0.5 text-xs text-slate-600">Choose where incoming players play, and make room if you&apos;d be over. Each team makes its own moves.</p>
       </div>
 
       <div className="space-y-4 px-4 py-3">
@@ -81,7 +83,7 @@ export default function YourMoves({ incoming, roster, impact, overFromTrade, own
             {ready ? <Check size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-blue-700" /> : <AlertTriangle size={16} aria-hidden="true" className="mt-0.5 shrink-0" />}
             <span>
               {ready
-                ? 'Your roster fits. Ready to send.'
+                ? 'Your roster fits.'
                 : [
                     missing.length > 0 && `Choose a level for ${missing.length} incoming player${missing.length === 1 ? '' : 's'}.`,
                     over.length > 0 && `Still over at ${over.map((r) => `${r.label} by ${r.over}`).join(', ')}.`,
@@ -103,7 +105,7 @@ export default function YourMoves({ incoming, roster, impact, overFromTrade, own
                     <label className="shrink-0">
                       <span className="sr-only">Where {p.name} plays</span>
                       <select
-                        disabled={checking}
+                        disabled={checking || readOnly}
                         value={placements[p.id] ?? ''}
                         onChange={(e) => onPlace(p.id, e.target.value as Placement)}
                         className={`h-10 rounded-lg border px-2 text-sm disabled:opacity-60 ${placements[p.id] ? 'border-slate-300 bg-white text-slate-900' : 'border-amber-400 bg-amber-50 text-amber-900'}`}
@@ -177,27 +179,29 @@ export default function YourMoves({ incoming, roster, impact, overFromTrade, own
                             <label className="shrink-0">
                               <span className="sr-only">Move for {p.name}</span>
                               <select
-                                disabled={checking}
+                                disabled={checking || readOnly}
                                 value={own[p.id] ?? ''}
                                 onChange={(e) => onOwn(p.id, e.target.value as OwnChoice)}
                                 className="h-10 rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 disabled:opacity-60"
                               >
                                 <option value="">{p.status === 'ACTIVE' ? 'Keep' : `Keep on ${ON_LIST[p.status]}`}</option>
-                                {p.status === 'ACTIVE'
-                                  ? levelsFor(p.id)
-                                      .filter((l) => l !== p.level)
-                                      .map((l) => (
-                                        <option key={l} value={`LEVEL:${l}`}>
-                                          Move to {l}
+                                {p.il60Until
+                                  ? null
+                                  : p.status === 'ACTIVE'
+                                    ? levelsFor(p.id)
+                                        .filter((l) => l !== p.level)
+                                        .map((l) => (
+                                          <option key={l} value={`LEVEL:${l}`}>
+                                            Move to {l}
+                                            {count(l)}
+                                          </option>
+                                        ))
+                                    : levelsFor(p.id).map((l) => (
+                                        <option key={l} value={`ACTIVATE:${l}`}>
+                                          Activate at {l}
                                           {count(l)}
                                         </option>
-                                      ))
-                                  : levelsFor(p.id).map((l) => (
-                                      <option key={l} value={`ACTIVATE:${l}`}>
-                                        Activate at {l}
-                                        {count(l)}
-                                      </option>
-                                    ))}
+                                      ))}
                                 <option value="DROP">Drop</option>
                               </select>
                             </label>
@@ -225,6 +229,9 @@ function PlayerText({ p }: { p: BuilderPlayer }) {
       </div>
       <div className="text-xs text-slate-600">{[p.position, p.level, p.age !== null && `Age ${p.age}`, p.eta && `ETA ${p.eta}`].filter(Boolean).join(' · ')}</div>
       {p.line && <div className="truncate text-xs tabular-nums text-slate-500">{p.line}</div>}
+      {p.il60Until && <div className="text-xs text-slate-600">On the 60-day IL until {formatDay(p.il60Until)}: can only be dropped.</div>}
     </div>
   );
 }
+
+const formatDay = (iso: string) => new Date(iso).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' });

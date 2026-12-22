@@ -1,5 +1,5 @@
 // A team's roster as it would be after a trade and its corresponding moves, for counting
-// against the roster limits. Pure, so the moves window and the engine count the same way.
+// against the roster limits. Pure, so Your moves and the engine count the same way.
 import type { RosterSlot } from '@/server/roster/limits';
 import type { CorrespondingMoves } from './schemas';
 

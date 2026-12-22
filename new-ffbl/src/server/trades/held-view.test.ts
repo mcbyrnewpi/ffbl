@@ -12,7 +12,6 @@ describe('heldView', () => {
   it('names the teams it is waiting on, and whether the viewer is one', () => {
     const view = heldView('PENDING', [approval('A', 'APPROVED', new Date(), { drops: ['p1'] }), approval('B', 'APPROVED')], NAMES, 'A');
     expect(view).toMatchObject({ held: true, waitingOn: ['Bridge Four'], ownStuck: true });
-    expect(view.ownMoves.drops).toEqual(['p1']);
     expect(heldView('PENDING', [approval('A', 'APPROVED', new Date()), approval('B', 'APPROVED')], NAMES, 'B').ownStuck).toBe(false);
   });
 

@@ -1,7 +1,7 @@
-// The moves window's logic, kept pure so it can be tested: what each choice means as
-// corresponding moves, and the roster after the trade. It counts with the same code the
-// server uses (server/trades/projection.ts, server/roster/limits.ts), so the window and the
-// server can't disagree about the same roster.
+// The logic behind Your moves (builder and trade page), kept pure so it can be tested: what
+// each choice means as corresponding moves, and the roster after the trade. It counts with the
+// same code the server uses (server/trades/projection.ts, server/roster/limits.ts), so the
+// screens and the server can't disagree about the same roster.
 import { checkLimits, countRoster, type LimitSettings, type RosterCounts } from '@/server/roster/limits';
 import { projectRoster, type ProjectedPlayer } from '@/server/trades/projection';
 import type { CorrespondingMoves } from '@/server/trades/schemas';
@@ -51,17 +51,7 @@ export function missingPlacements(incoming: ProjectedPlayer[], placements: Recor
   return incoming.filter((p) => p.status === 'ACTIVE' && !placements[p.id]).map((p) => p.id);
 }
 
-/**
- * Whether to show the moves window: always when an active player is coming in, so his
- * level is chosen on purpose, and otherwise only when the trade alone breaks a limit.
- */
-export function needsMovesWindow(input: { roster: ProjectedPlayer[]; incoming: ProjectedPlayer[]; outgoingIds: string[]; settings: MovesSettings }): boolean {
-  if (input.incoming.some((p) => p.status === 'ACTIVE')) return true;
-  const none = { drops: [], levelChanges: [], statusChanges: [], placements: [] };
-  return rosterAfter({ ...input, moves: none }).over.length > 0;
-}
-
-/** The window's choices that would produce these moves: to start from a team's earlier moves. */
+/** The Your moves choices that would produce these moves: to start from a team's earlier moves. */
 export function choicesFromMoves(
   moves: CorrespondingMoves,
   roster: ProjectedPlayer[],

@@ -6,11 +6,13 @@ import { canViewTrade, getViewer, isCommish } from '@/server/auth';
 import TradeSummary from '@/components/trades/TradeSummary';
 import type { UIAsset } from '@/components/trades/ui-asset';
 import TradeActionButtons from '@/components/trades/TradeActionButtons';
+import AcceptMovesSection from '@/components/trades/AcceptMovesSection';
 import TradeMediaSection from '@/components/trades/TradeMediaSection';
 import { expireTradesAfterResponse } from '@/server/trades/expire-after';
 import { displayStatus, timeLeft } from '@/server/trades/expiry';
 import { stuckTeams } from '@/server/trades/engine';
 import { heldView } from '@/server/trades/held-view';
+import { loadAcceptMoves } from '@/server/trades/accept-moves';
 import { canSeeTradeNote, loadTradeNote } from '@/server/trades/note';
 
 export default async function TradeDetailsPage({ params }: { params: Promise<{ tradeId: string }> }) {
@@ -94,6 +96,13 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
   );
 
   const settings = await prisma.leagueSettings.findUnique({ where: { id: 1 } });
+  // The viewer's team still has to approve, or the held trade waits on its moves.
+  const acceptMoves = await loadAcceptMoves(viewer, trade.id, now);
+  const actBlocked = !viewer?.isPrimaryManager
+    ? "Only your team's primary manager can respond to trades."
+    : settings?.tradeDeadline && now > settings.tradeDeadline
+      ? 'The trade deadline has passed, so this trade can no longer be approved.'
+      : null;
 
   // The proposer's note: negotiation talk, so only for the teams in the trade and the commissioner.
   const note = canSeeTradeNote(viewer && { teamId: viewer.teamId, isCommish: isCommish(viewer) }, trade) ? await loadTradeNote(prisma, trade) : null;
@@ -158,25 +167,21 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
           actionButtons={viewer && (
             <TradeActionButtons 
               tradeId={trade.id} 
-              teamId={viewer.teamId ?? ''}
               isPrimaryManager={viewer.isPrimaryManager}
-              tradeAssets={trade.assets as any}
-              settings={settings}
               isInitiator={isInitiator}
               status={status} 
               redirectTo="/trades"
               hasApproved={hasApproved} 
               pendingApprovalsCount={pendingApprovalsCount} 
-              isDeadlinePassed={settings?.tradeDeadline ? now > settings.tradeDeadline : false}
               held={hold.held}
               waitingOn={hold.waitingOn}
               ownStuck={hold.ownStuck}
-              ownProblem={ownProblem}
-              ownMoves={hold.ownMoves}
-              holdExplainedAbove
+              onTradePage
             />
           )}
         />
+
+        {acceptMoves && <AcceptMovesSection tradeId={trade.id} data={acceptMoves} blockedReason={actBlocked} />}
 
       </div>
     </div>

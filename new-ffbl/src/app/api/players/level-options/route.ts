@@ -1,6 +1,6 @@
-// Which levels each player may go to today, and why not for the rest (R5). The trade moves
-// window shows refused levels with the reason; the small roster menus leave them out.
-// Draft placement will use it later.
+// Which levels each player may go to today, and why not for the rest (R5). The roster menus
+// and the builder's Your moves offer only the levels that pass. The trade page works the same
+// out on the server (server/trades/accept-moves.ts). Draft placement will use it later.
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireSession } from '@/server/auth';

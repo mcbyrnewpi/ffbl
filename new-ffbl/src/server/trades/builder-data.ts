@@ -2,14 +2,13 @@
 // the list shows (position, level, age, prospect rank, one season stat line), never the stored
 // MLB profile. The stat line comes straight from Postgres: `jsonb_path_query_first` returns
 // only each player's season split, so the server doesn't read every profile either.
-import type { Level, Status } from '@prisma/client';
+import { Prisma, type Level, type Status } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { canViewTrade, type Viewer } from '@/server/auth';
 import { ageOn } from '@/server/roster/stats';
 import { statLine } from '@/lib/stat-line';
 import type { MovesSettings } from '@/lib/trade-moves';
 import { lockView } from './lock-view';
-
 
 export type BuilderPlayer = {
   id: string;
@@ -27,6 +26,8 @@ export type BuilderPlayer = {
   isTradeLocked: boolean;
   /** The trade holding him, when the viewer may open it. */
   pendingTradeId: string | null;
+  /** On the 60-day IL and not yet allowed off it: until when (ISO). He can only be dropped till then. */
+  il60Until: string | null;
 };
 
 export type BuilderPick = {
@@ -63,31 +64,8 @@ export async function loadBuilderData(viewer: Viewer | null, opts: { counterTrad
     : null;
   const counter = counterTrade && counterTrade.status === 'PENDING' && canViewTrade(viewer, counterTrade) ? counterTrade : null;
 
-  const [teams, players, seasons, picks, settings, locks] = await Promise.all([
+  const [teams, picks, settings, locks] = await Promise.all([
     prisma.team.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
-    prisma.player.findMany({
-      where: { teamId: { not: null } },
-      select: {
-        id: true,
-        teamId: true,
-        firstName: true,
-        lastName: true,
-        birthdate: true,
-        level: true,
-        status: true,
-        prospectRank: true,
-        prospectEta: true,
-        positions: { select: { abbrev: true } },
-      },
-      orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
-    }),
-    prisma.$queryRaw<{ id: string; primaryPosition: string | null; hitting: unknown; pitching: unknown }[]>`
-      SELECT id,
-        "mlbRawData" -> 'primaryPosition' ->> 'abbreviation' AS "primaryPosition",
-        jsonb_path_query_first("mlbRawData", ${SEASON('hitting')}::jsonpath) AS hitting,
-        jsonb_path_query_first("mlbRawData", ${SEASON('pitching')}::jsonpath) AS pitching
-      FROM "Player"
-      WHERE "teamId" IS NOT NULL AND "mlbRawData" IS NOT NULL`,
     prisma.draftPick.findMany({
       where: { playerId: null }, // used picks can't be traded
       select: { id: true, year: true, round: true, originalOwnerId: true, currentOwnerId: true },
@@ -96,30 +74,12 @@ export async function loadBuilderData(viewer: Viewer | null, opts: { counterTrad
     prisma.leagueSettings.findUnique({ where: { id: 1 } }),
     lockView(viewer, now, counter?.id),
   ]);
-
-  const mlb = new Map(seasons.map((s) => [s.id, s]));
+  const players = await loadPlayerRows({ rostered: true }, locks, now);
 
   return {
     viewerTeamId: viewer?.teamId ?? null,
     teams,
-    players: players.map((p) => {
-      const raw = mlb.get(p.id);
-      const position = p.positions[0]?.abbrev ?? raw?.primaryPosition ?? null;
-      return {
-        id: p.id,
-        teamId: p.teamId!,
-        name: `${p.firstName} ${p.lastName}`,
-        position,
-        level: p.level,
-        status: p.status,
-        age: p.birthdate ? ageOn(p.birthdate, now) : null,
-        line: raw ? statLine({ position, hitting: raw.hitting, pitching: raw.pitching }) : null,
-        rank: p.prospectRank,
-        eta: p.prospectEta,
-        isTradeLocked: locks.locked.players.has(p.id),
-        pendingTradeId: locks.playerLink.get(p.id) ?? null,
-      };
-    }),
+    players,
     picks: picks.map((k) => ({
       id: k.id,
       year: k.year,
@@ -129,16 +89,7 @@ export async function loadBuilderData(viewer: Viewer | null, opts: { counterTrad
       isTradeLocked: locks.locked.picks.has(k.id),
       pendingTradeId: locks.pickLink.get(k.id) ?? null,
     })),
-    settings: {
-      mlbLimit: settings?.mlbLimit ?? 25,
-      aaaLimit: settings?.aaaLimit ?? 6,
-      aaLimit: settings?.aaLimit ?? 6,
-      aLimit: settings?.aLimit ?? 6,
-      ilLimit: settings?.ilLimit ?? 5,
-      il60Limit: settings?.il60Limit ?? null,
-      naLimit: settings?.naLimit ?? 2,
-      enforceRosterLimits: settings?.enforceRosterLimits ?? true,
-    },
+    settings: movesSettings(settings),
     deadlinePassed: Boolean(settings?.tradeDeadline && now > settings.tradeDeadline),
     counter: counter
       ? {
@@ -151,4 +102,84 @@ export async function loadBuilderData(viewer: Viewer | null, opts: { counterTrad
         }
       : null,
   };
+}
+
+type LeagueLimits = Pick<Prisma.LeagueSettingsGetPayload<object>, 'mlbLimit' | 'aaaLimit' | 'aaLimit' | 'aLimit' | 'ilLimit' | 'il60Limit' | 'naLimit' | 'enforceRosterLimits'>;
+
+/** The league's roster limits, with the defaults for a league that hasn't saved any. */
+export function movesSettings(settings: LeagueLimits | null): MovesSettings {
+  return {
+    mlbLimit: settings?.mlbLimit ?? 25,
+    aaaLimit: settings?.aaaLimit ?? 6,
+    aaLimit: settings?.aaLimit ?? 6,
+    aLimit: settings?.aLimit ?? 6,
+    ilLimit: settings?.ilLimit ?? 5,
+    il60Limit: settings?.il60Limit ?? null,
+    naLimit: settings?.naLimit ?? 2,
+    enforceRosterLimits: settings?.enforceRosterLimits ?? true,
+  };
+}
+
+/**
+ * The builder's player rows: every rostered player, or one team's roster plus some other
+ * players (the ones coming to it in a trade). Sorted by last name.
+ */
+export async function loadPlayerRows(
+  scope: { rostered: true } | { teamId: string; ids: string[] },
+  locks: Awaited<ReturnType<typeof lockView>>,
+  now: Date,
+): Promise<BuilderPlayer[]> {
+  const where: Prisma.PlayerWhereInput = 'rostered' in scope ? { teamId: { not: null } } : { OR: [{ teamId: scope.teamId }, { id: { in: scope.ids } }] };
+  const sqlWhere = 'rostered' in scope ? Prisma.sql`"teamId" IS NOT NULL` : Prisma.sql`("teamId" = ${scope.teamId} OR id = ANY(${scope.ids}))`;
+
+  const [players, seasons] = await Promise.all([
+    prisma.player.findMany({
+      where,
+      select: {
+        id: true,
+        teamId: true,
+        firstName: true,
+        lastName: true,
+        birthdate: true,
+        level: true,
+        status: true,
+        il60UnlockDate: true,
+        prospectRank: true,
+        prospectEta: true,
+        positions: { select: { abbrev: true } },
+      },
+      orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+    }),
+    prisma.$queryRaw<{ id: string; primaryPosition: string | null; hitting: unknown; pitching: unknown }[]>`
+      SELECT id,
+        "mlbRawData" -> 'primaryPosition' ->> 'abbreviation' AS "primaryPosition",
+        jsonb_path_query_first("mlbRawData", ${SEASON('hitting')}::jsonpath) AS hitting,
+        jsonb_path_query_first("mlbRawData", ${SEASON('pitching')}::jsonpath) AS pitching
+      FROM "Player"
+      WHERE ${sqlWhere} AND "mlbRawData" IS NOT NULL`,
+  ]);
+  const mlb = new Map(seasons.map((s) => [s.id, s]));
+
+  return players.flatMap((p) => {
+    if (!p.teamId) return [];
+    const raw = mlb.get(p.id);
+    const position = p.positions[0]?.abbrev ?? raw?.primaryPosition ?? null;
+    return [
+      {
+        id: p.id,
+        teamId: p.teamId,
+        name: `${p.firstName} ${p.lastName}`,
+        position,
+        level: p.level,
+        status: p.status,
+        age: p.birthdate ? ageOn(p.birthdate, now) : null,
+        line: raw ? statLine({ position, hitting: raw.hitting, pitching: raw.pitching }) : null,
+        rank: p.prospectRank,
+        eta: p.prospectEta,
+        isTradeLocked: locks.locked.players.has(p.id),
+        pendingTradeId: locks.playerLink.get(p.id) ?? null,
+        il60Until: p.status === 'IL_60' && p.il60UnlockDate && p.il60UnlockDate > now ? p.il60UnlockDate.toISOString() : null,
+      },
+    ];
+  });
 }

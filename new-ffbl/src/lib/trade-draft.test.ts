@@ -7,6 +7,7 @@ import {
   removeAsset,
   removeTeam,
   onlyLevels,
+  startingMoves,
   rosterImpact,
   yourMoves,
   type TradeDraft,
@@ -146,5 +147,24 @@ describe('onlyLevels', () => {
     const options = { vet: [ok('MLB'), no('AAA'), no('AA'), no('A')] };
     expect(onlyLevels(['vet'], options, { vet: 'AAA' })).toEqual({});
     expect(onlyLevels(['vet'], {}, {})).toEqual({});
+  });
+});
+
+describe('startingMoves', () => {
+  const only = (...levels: string[]) => ['MLB', 'AAA', 'AA', 'A'].map((level) => (levels.includes(level) ? { level, ok: true } : { level, ok: false, reason: 'no' })) as never;
+  const roster = [
+    { id: 'm1', level: 'MLB', status: 'ACTIVE' },
+    { id: 'm2', level: 'AAA', status: 'ACTIVE' },
+  ];
+
+  it('fills in a level where only one fits, and leaves a real choice open', () => {
+    const start = startingMoves({ roster, incomingIds: ['vet', 'kid'], options: { vet: only('MLB'), kid: only('AAA', 'AA') }, initialMoves: null });
+    expect(start).toEqual({ own: {}, placements: { vet: 'MLB' } });
+  });
+
+  it("starts a held team from its earlier moves, which win over a filled-in level", () => {
+    const initialMoves = { drops: ['m1'], levelChanges: [{ playerId: 'm2', newLevel: 'AA' as const }], statusChanges: [], placements: [{ playerId: 'kid', level: 'AA' as const }] };
+    const start = startingMoves({ roster, incomingIds: ['kid', 'vet'], options: { kid: only('AA', 'A'), vet: only('MLB') }, initialMoves });
+    expect(start).toEqual({ own: { m1: 'DROP', m2: 'LEVEL:AA' }, placements: { kid: 'AA', vet: 'MLB' } });
   });
 });

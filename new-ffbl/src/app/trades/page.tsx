@@ -78,7 +78,7 @@ export default async function TradesDashboard() {
   const heldProps = (trade: (typeof pendingTrades)[number]) => {
     const names = Object.fromEntries(trade.assets.flatMap((a) => [[a.fromTeamId, a.fromTeam.name], [a.toTeamId, a.toTeam.name]]));
     const hold = heldView('PENDING', trade.approvals, names, myTeamId);
-    return { held: hold.held, waitingOn: hold.waitingOn, ownStuck: hold.ownStuck, ownMoves: hold.ownMoves };
+    return { held: hold.held, waitingOn: hold.waitingOn, ownStuck: hold.ownStuck };
   };
 
   return (
@@ -187,15 +187,11 @@ export default async function TradesDashboard() {
                   <div className="w-full sm:w-auto flex justify-center sm:justify-end">
                     <TradeActionButtons 
                       tradeId={trade.id} 
-                      teamId={myTeamId}
                       isPrimaryManager={isPrimaryManager}
-                      tradeAssets={trade.assets}
-                      settings={settings}
                       isInitiator={isInitiator} 
                       status={trade.status}
                       hasApproved={hasApproved}
                       pendingApprovalsCount={pendingApprovalsCount}
-                      isDeadlinePassed={isDeadlinePassed} 
                       {...heldProps(trade)}
                     />
                   </div>

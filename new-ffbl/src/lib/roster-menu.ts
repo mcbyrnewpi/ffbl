@@ -1,7 +1,7 @@
 // What the roster menus offer for one player, kept pure so it can be tested. The levels come
 // from /api/players/level-options, the same rules the players route enforces. Levels a player
-// isn't eligible for are left out: these are small popup menus, often on a phone. The trade
-// moves window has the room to show them with the reasons.
+// isn't eligible for are left out: these are small popup menus, often on a phone. Your moves
+// in trades (legalLevels) leaves them out too.
 import type { Level, LevelOption } from '@/server/roster/eligibility';
 
 const LEVELS: readonly Level[] = ['MLB', 'AAA', 'AA', 'A'];

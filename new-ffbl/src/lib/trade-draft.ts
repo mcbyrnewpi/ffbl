@@ -1,12 +1,12 @@
 // A trade being built: which teams are in it and which assets go where, plus each team's
 // roster before and after. Pure, so the builder's behaviour can be tested without a screen.
-// The counting is the same code the moves window and the server use (lib/trade-moves).
+// The counting is the same code Your moves and the server use (lib/trade-moves).
 import { countRoster, type RosterCounts } from '@/server/roster/limits';
 import type { ProjectedPlayer } from '@/server/trades/projection';
 import type { CorrespondingMoves } from '@/server/trades/schemas';
 import type { LevelOption } from '@/server/roster/eligibility';
 import { legalLevels } from './roster-menu';
-import { missingPlacements, rosterAfter, toMoves, type MovesSettings, type OwnChoice, type Placement } from './trade-moves';
+import { choicesFromMoves, missingPlacements, rosterAfter, toMoves, type MovesSettings, type OwnChoice, type Placement } from './trade-moves';
 
 const NO_MOVES: CorrespondingMoves = { drops: [], levelChanges: [], statusChanges: [], placements: [] };
 
@@ -132,4 +132,16 @@ export function onlyLevels(incomingIds: string[], options: Record<string, LevelO
     if (legal.length === 1) filled[id] = legal[0];
   }
   return filled;
+}
+
+/**
+ * Where the trade page's Your moves start: a held team's earlier moves, then a level for any
+ * incoming player with only one open to him.
+ */
+export function startingMoves(input: { roster: ProjectedPlayer[]; incomingIds: string[]; options: Record<string, LevelOption[]>; initialMoves: CorrespondingMoves | null }): {
+  own: Record<string, OwnChoice>;
+  placements: Record<string, Placement>;
+} {
+  const earlier = input.initialMoves ? choicesFromMoves(input.initialMoves, input.roster) : { own: {}, placements: {} };
+  return { own: earlier.own, placements: { ...earlier.placements, ...onlyLevels(input.incomingIds, input.options, earlier.placements) } };
 }

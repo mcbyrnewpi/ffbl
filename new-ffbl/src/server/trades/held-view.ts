@@ -1,9 +1,8 @@
 // What the trade screens show for a trade every team has approved but that is held for a
 // team's moves (owner, 2026-12-21). Pure. Other teams see only who it's waiting on; the
 // stuck team's own problem is worked out live on the trade page (stuckTeams in engine.ts).
-import { readStoredMoves, type CorrespondingMoves } from './schemas';
 
-type ApprovalView = { teamId: string; status: string; blockedAt: Date | null; correspondingMoves: unknown };
+type ApprovalView = { teamId: string; status: string; blockedAt: Date | null };
 
 export type HeldView = {
   held: boolean;
@@ -11,8 +10,6 @@ export type HeldView = {
   waitingOn: string[];
   /** Whether the viewer's team is one of them. */
   ownStuck: boolean;
-  /** The viewer's stored moves, to start the moves window from. */
-  ownMoves: CorrespondingMoves;
   /** For an expired trade that every team approved: the teams that didn't adjust in time. */
   lapsedBy: string[];
 };
@@ -27,7 +24,6 @@ export function heldView(status: string, approvals: ApprovalView[], teamNames: R
     held,
     waitingOn: held ? blocked : [],
     ownStuck: held && Boolean(own?.blockedAt),
-    ownMoves: readStoredMoves(own?.correspondingMoves),
     lapsedBy: status === 'EXPIRED' ? blocked : [],
   };
 }
