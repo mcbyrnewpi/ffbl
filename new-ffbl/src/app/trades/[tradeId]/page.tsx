@@ -2,7 +2,7 @@
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { canViewTrade, getViewer } from '@/server/auth';
+import { canViewTrade, getViewer, isCommish } from '@/server/auth';
 import TradeSummary from '@/components/trades/TradeSummary';
 import type { UIAsset } from '@/components/trades/ui-asset';
 import TradeActionButtons from '@/components/trades/TradeActionButtons';
@@ -11,6 +11,7 @@ import { expireTradesAfterResponse } from '@/server/trades/expire-after';
 import { displayStatus, timeLeft } from '@/server/trades/expiry';
 import { stuckTeams } from '@/server/trades/engine';
 import { heldView } from '@/server/trades/held-view';
+import { canSeeTradeNote, loadTradeNote } from '@/server/trades/note';
 
 export default async function TradeDetailsPage({ params }: { params: Promise<{ tradeId: string }> }) {
   const resolvedParams = await params;
@@ -94,6 +95,41 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
 
   const settings = await prisma.leagueSettings.findUnique({ where: { id: 1 } });
 
+  // The proposer's note: negotiation talk, so only for the teams in the trade and the commissioner.
+  const note = canSeeTradeNote(viewer && { teamId: viewer.teamId, isCommish: isCommish(viewer) }, trade) ? await loadTradeNote(prisma, trade) : null;
+  const noteCard = note && (
+    <figure className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+      <figcaption className="text-xs font-semibold text-slate-600">
+        Note from {trade.proposedByName ? `${trade.proposedByName}, ` : ''}
+        {initiatorName}
+        <span className="font-normal text-slate-500"> · only the teams in this trade see it</span>
+      </figcaption>
+      <blockquote className="mt-1 whitespace-pre-line text-sm text-slate-900">{note}</blockquote>
+    </figure>
+  );
+
+  const statusNotice =
+    (trade.cancelReason === 'ASSET_UNAVAILABLE' && (
+      <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700">
+        <strong>Cancelled automatically:</strong> {trade.cancelledByTeam?.name ?? 'A team'} committed a player or
+        pick in this offer to another trade.
+      </p>
+    )) ||
+    (hold.held && (
+      <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-slate-800">
+        <strong>On hold:</strong> every team has approved
+        {hold.ownStuck
+          ? `, but your moves need to change. ${ownProblem ?? 'Your roster fits now: confirm your moves below to complete the trade.'} Update them below before it expires.`
+          : `. Waiting on ${hold.waitingOn.join(' and ') || 'a team'} to adjust ${hold.waitingOn.length > 1 ? 'their rosters' : 'its roster'} before it expires.`}
+      </p>
+    )) ||
+    (hold.lapsedBy.length > 0 && (
+      <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700">
+        <strong>Expired:</strong> every team approved, but {hold.lapsedBy.join(' and ')} didn&apos;t adjust{' '}
+        {hold.lapsedBy.length > 1 ? 'their rosters' : 'its roster'} in time.
+      </p>
+    ));
+
   return (
     <div className="h-full bg-slate-50 min-h-screen px-4 py-8">
       <div className="max-w-5xl mx-auto w-full">
@@ -112,26 +148,12 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
           teamDictionary={teamDictionary}
           title={customTitle}
           notice={
-            (trade.cancelReason === 'ASSET_UNAVAILABLE' && (
-              <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700">
-                <strong>Cancelled automatically:</strong> {trade.cancelledByTeam?.name ?? 'A team'} committed a player or
-                pick in this offer to another trade.
-              </p>
-            )) ||
-            (hold.held && (
-              <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-slate-800">
-                <strong>On hold:</strong> every team has approved
-                {hold.ownStuck
-                  ? `, but your moves need to change. ${ownProblem ?? 'Your roster fits now: confirm your moves below to complete the trade.'} Update them below before it expires.`
-                  : `. Waiting on ${hold.waitingOn.join(' and ') || 'a team'} to adjust ${hold.waitingOn.length > 1 ? 'their rosters' : 'its roster'} before it expires.`}
-              </p>
-            )) ||
-            (hold.lapsedBy.length > 0 && (
-              <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700">
-                <strong>Expired:</strong> every team approved, but {hold.lapsedBy.join(' and ')} didn&apos;t adjust{' '}
-                {hold.lapsedBy.length > 1 ? 'their rosters' : 'its roster'} in time.
-              </p>
-            ))
+            (statusNotice || noteCard) && (
+              <div className="space-y-3">
+                {statusNotice || null}
+                {noteCard}
+              </div>
+            )
           }
           actionButtons={viewer && (
             <TradeActionButtons 

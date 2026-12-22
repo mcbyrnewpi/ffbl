@@ -85,7 +85,9 @@ export const POST = route(async (request: Request) => {
               initiatingTeamName,
               tradeDetails,
               tradeId: newTrade.id,
-              appUrl
+              appUrl,
+              note: body.note,
+              proposerName: newTrade.proposedByName
             })
           });
           

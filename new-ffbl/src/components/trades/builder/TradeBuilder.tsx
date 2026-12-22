@@ -67,6 +67,7 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
   const [expiresInDays, setExpiresInDays] = useState(7);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [note, setNote] = useState('');
   // Which levels each player may go to, fetched when the review opens and kept for next time.
   const [levelOptions, setLevelOptions] = useState<Record<string, LevelOption[]>>({});
   const [checkingLevels, setCheckingLevels] = useState(false);
@@ -286,6 +287,7 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
           })),
           correspondingMoves: anyMoves ? m : null,
           counteringTradeId: counter?.tradeId ?? null,
+          note,
         }),
       });
       if (!res.ok) {
@@ -459,6 +461,21 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
         </div>
 
         <div className="mt-4 space-y-4 lg:max-w-2xl">
+          <label className="block">
+            <span className="text-sm font-medium text-slate-900">
+              Note to {new Intl.ListFormat('en', { type: 'conjunction' }).format(draft.teamIds.filter((id) => id !== viewerTeamId).map(teamName))} (optional)
+            </span>
+            <textarea
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={1000}
+              rows={3}
+              placeholder="Why this works for you…"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900 outline-none focus:border-blue-500"
+            />
+            <span className="text-xs text-slate-500">Only the teams in this trade see it, in the offer email and on the trade page.</span>
+          </label>
+
           <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
             <span className="text-sm font-medium text-slate-900">Offer expires</span>
             <select

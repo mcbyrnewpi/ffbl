@@ -7,13 +7,18 @@ interface TradeProposedEmailProps {
   tradeDetails: { teamName: string; assets: string[] }[];
   tradeId: string;
   appUrl: string;
+  /** The proposer's note to the other teams, if any, and who wrote it. */
+  note?: string | null;
+  proposerName?: string | null;
 }
 
 export const TradeProposedEmail = ({ 
   initiatingTeamName,
   tradeDetails, 
   tradeId,
-  appUrl
+  appUrl,
+  note,
+  proposerName
 }: TradeProposedEmailProps) => {
   
   return (
@@ -47,6 +52,15 @@ export const TradeProposedEmail = ({
               ))}
             </Section>
 
+            {note && (
+              <Section style={noteBox}>
+                <Text style={noteLabel}>
+                  Note from {proposerName ? `${proposerName}, ` : ''}{initiatingTeamName}
+                </Text>
+                <Text style={noteText}>{note}</Text>
+              </Section>
+            )}
+
             <Section style={btnContainer}>
               <Button href={`${appUrl}/trades/${tradeId}`} style={button}>
                 Review Trade Proposal
@@ -74,6 +88,9 @@ const paragraph = { fontSize: '16px', lineHeight: '24px', color: '#334155', marg
 const tradeBox = { backgroundColor: '#f8fafc', padding: '24px', borderRadius: '8px', border: '1px solid #e2e8f0', marginBottom: '32px' };
 const teamHeading = { fontWeight: 'bold', color: '#0f172a', margin: '0 0 12px 0', fontSize: '16px', borderBottom: '1px solid #cbd5e1', paddingBottom: '6px' };
 const assetList = { margin: '0', paddingLeft: '20px', color: '#334155', lineHeight: '1.5', fontSize: '15px' };
+const noteBox = { borderLeft: '4px solid #2563eb', backgroundColor: '#eff6ff', padding: '12px 16px', borderRadius: '4px', marginBottom: '32px' };
+const noteLabel = { fontSize: '13px', fontWeight: 'bold', color: '#1e3a8a', margin: '0 0 6px 0' };
+const noteText = { fontSize: '15px', lineHeight: '22px', color: '#0f172a', margin: '0', whiteSpace: 'pre-line' as const };
 const btnContainer = { textAlign: 'center' as const, marginTop: '10px', marginBottom: '32px' };
 const button = { backgroundColor: '#2563eb', borderRadius: '6px', color: '#fff', fontSize: '16px', fontWeight: 'bold', textDecoration: 'none', textAlign: 'center' as const, display: 'inline-block', padding: '14px 32px' };
 const footer = { fontSize: '12px', color: '#94a3b8', textAlign: 'center' as const, marginTop: '48px' };

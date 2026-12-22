@@ -36,6 +36,8 @@ export type ProposeInput = {
   expiresInDays?: number | null;
   correspondingMoves?: Moves;
   counteringTradeId?: string | null;
+  /** A note to the other teams, already trimmed (NoteSchema); kept as the trade's first comment. */
+  note?: string | null;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -213,6 +215,8 @@ export async function proposeTrade(actor: Actor, input: ProposeInput, now: Date 
         },
       },
     });
+
+    if (input.note) await tx.tradeComment.create({ data: { tradeId: trade.id, userId: actor.userId, content: input.note } });
 
     // One approval per team (PLAN DB5). Proposing is the proposing team's approval,
     // and carries its corresponding moves.

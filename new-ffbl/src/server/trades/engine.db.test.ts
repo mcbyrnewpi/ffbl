@@ -67,6 +67,15 @@ describe('proposeTrade', () => {
     expect(await lockedPlayers()).toEqual(['Alpha Two']);
   });
 
+  it("keeps the proposer's note as the trade's first comment", async () => {
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B)], note: 'Alpha for Bravo, straight up?' });
+    const comments = await prisma.tradeComment.findMany({ where: { tradeId: trade.id } });
+    expect(comments).toEqual([expect.objectContaining({ userId: A.userId, content: 'Alpha for Bravo, straight up?' })]);
+
+    const silent = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [pickTo(A, kA, B)], note: null });
+    expect(await prisma.tradeComment.count({ where: { tradeId: silent.id } })).toBe(0);
+  });
+
   it('stores no moves as a real null, not JSON null', async () => {
     const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B)] });
     const rows = await prisma.$queryRaw<{ n: bigint }[]>`

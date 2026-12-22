@@ -38,6 +38,14 @@ export const TradeAssetInputSchema = z
   .refine((a) => a.fromTeamId !== a.toTeamId, { message: 'An asset must move between two different teams.' });
 export type TradeAssetInput = z.infer<typeof TradeAssetInputSchema>;
 
+/** A note to the other teams with an offer: trimmed, at most 1,000 characters; empty means none. */
+export const NoteSchema = z
+  .string()
+  .trim()
+  .max(1000, 'Keep the note to 1,000 characters.')
+  .nullish()
+  .transform((v) => v || null);
+
 export const ProposeBodySchema = z.object({
   initiatingTeamId: id,
   /** 0 or missing means the offer never expires. */
@@ -45,6 +53,7 @@ export const ProposeBodySchema = z.object({
   assets: z.array(TradeAssetInputSchema).min(1, 'A trade needs at least one asset.'),
   correspondingMoves: MaybeMoves,
   counteringTradeId: id.nullish(),
+  note: NoteSchema,
 });
 export type ProposeBody = z.infer<typeof ProposeBodySchema>;
 
