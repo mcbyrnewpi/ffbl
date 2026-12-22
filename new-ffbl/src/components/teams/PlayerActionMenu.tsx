@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import LevelMenuItems, { useLevelOptions } from '@/components/roster/LevelMenuItems';
 import MenuPanel from '@/components/roster/MenuPanel';
+import { useMlbLink } from '@/components/roster/useMlbLink';
 import { legalLevels, manageChoices } from '@/lib/roster-menu';
 import TradeProposedBadge from '@/components/trades/TradeProposedBadge';
 
@@ -54,6 +55,8 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
   const [isDeadlinePassed, setIsDeadlinePassed] = useState(false);
   
   const { options, isLoading: isLoadingLevels } = useLevelOptions(player.id, isOpen);
+  // Reopen with his real levels once he's linked.
+  const { needsLink, openLink, linkModal } = useMlbLink(player, () => setIsOpen(true));
   const [showIl60Form, setShowIl60Form] = useState(false);
   const [retroDate, setRetroDate] = useState("");
 
@@ -116,9 +119,11 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
               isLoading={isLoadingLevels}
               label={(level) => `Add to ${level}`}
               onChoose={(level) => handleAction({ teamId: myTeamId, level, status: 'ACTIVE' })}
+              onLink={needsLink ? () => { setIsOpen(false); openLink(); } : undefined}
             />
           </MenuPanel>
         )}
+        {linkModal}
       </div>
     );
   }
@@ -202,7 +207,7 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
             </>
           ) : (
             <>
-              {(isLoadingLevels || levels.length > 0) && (
+              {(isLoadingLevels || levels.length > 0 || needsLink) && (
                 <div className="px-3 py-1.5 text-[10px] font-black uppercase text-slate-400 tracking-wider">
                   {!isLoadingLevels && mustChooseLevel ? 'Activate to…' : 'Level Assignment'}
                 </div>
@@ -212,6 +217,7 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
                 isLoading={isLoadingLevels}
                 label={(level) => (mustChooseLevel ? `Activate to ${level}` : level === 'MLB' ? 'Promote to MLB' : `Assign to ${level}`)}
                 onChoose={(level) => handleAction(mustChooseLevel ? { level, status: 'ACTIVE' } : { level })}
+                onLink={needsLink ? () => { setIsOpen(false); openLink(); } : undefined}
               />
 
               <div className="px-3 py-1.5 text-[10px] font-black uppercase text-slate-400 tracking-wider mt-1 border-t border-slate-100">Status</div>
@@ -274,6 +280,7 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
           )}
         </MenuPanel>
       )}
+      {linkModal}
     </div>
   );
 }

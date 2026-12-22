@@ -3,7 +3,7 @@
 "use client";
 
 import { useEffect, useState } from 'react';
-import { ArrowDownCircle, ArrowUpCircle } from 'lucide-react';
+import { ArrowDownCircle, ArrowUpCircle, Link as LinkIcon } from 'lucide-react';
 import type { Level, LevelOption } from '@/server/roster/eligibility';
 import { fetchLevelOptions } from '@/lib/level-options';
 
@@ -24,6 +24,8 @@ export function useLevelOptions(playerId: string, isOpen: boolean): { options: L
       });
     return () => {
       cancelled = true;
+      // Ask again next time it opens: linking his MLB profile changes the answer.
+      setLoaded(null);
     };
   }, [playerId, isOpen]);
   const current = loaded?.playerId === playerId ? loaded : null;
@@ -35,12 +37,14 @@ interface Props {
   isLoading: boolean;
   label: (level: Level) => string;
   onChoose: (level: Level) => void;
+  /** Given when the player has no MLB profile, so his minor league levels can't be checked yet. */
+  onLink?: () => void;
 }
 
-export default function LevelMenuItems({ levels, isLoading, label, onChoose }: Props) {
+export default function LevelMenuItems({ levels, isLoading, label, onChoose, onLink }: Props) {
   if (isLoading) return <p className="px-3 py-2 text-sm text-slate-500">Checking levels…</p>;
 
-  return levels.map((level) => {
+  const rows = levels.map((level) => {
     const Icon = level === 'MLB' ? ArrowUpCircle : ArrowDownCircle;
     return (
       <button
@@ -56,4 +60,25 @@ export default function LevelMenuItems({ levels, isLoading, label, onChoose }: P
       </button>
     );
   });
+
+  return (
+    <>
+      {rows}
+      {onLink && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onLink();
+          }}
+          className="w-full flex items-start gap-2 px-3 py-2 text-sm text-blue-700 hover:bg-blue-50 text-left"
+        >
+          <LinkIcon size={14} aria-hidden="true" className="shrink-0 mt-0.5" />
+          <span>
+            <span className="block font-medium">Link MLB profile</span>
+            <span className="block text-xs font-normal text-slate-500">Adds stats and eligible levels</span>
+          </span>
+        </button>
+      )}
+    </>
+  );
 }

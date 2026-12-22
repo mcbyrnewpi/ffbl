@@ -13,7 +13,7 @@ interface MlbLinkModalProps {
   onSuccess?: () => void;
 }
 
-export default function MlbLinkModal({ player, isOpen, onClose }: MlbLinkModalProps) {
+export default function MlbLinkModal({ player, isOpen, onClose, onSuccess }: MlbLinkModalProps) {
   const router = useRouter();
   
   const [query, setQuery] = useState(player ? `${player.firstName} ${player.lastName}` : '');
@@ -62,15 +62,14 @@ export default function MlbLinkModal({ player, isOpen, onClose }: MlbLinkModalPr
       const res = await fetch(`/api/players/${player.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mlbId: mlbPlayer.mlbId,
-          mlbRawData: mlbPlayer.mlbRawData,
-        }),
+        // Only the id: the server fetches the full profile, career stats included.
+        body: JSON.stringify({ mlbId: mlbPlayer.mlbId }),
       });
 
       if (res.ok) {
         router.refresh(); 
         onClose();
+        onSuccess?.();
       } else {
         const errorData = await res.json();
         alert(`Failed to link: ${errorData.message || errorData.error}`);
@@ -89,7 +88,7 @@ export default function MlbLinkModal({ player, isOpen, onClose }: MlbLinkModalPr
   const formattedLocalDob = localDob ? new Date(localDob).toLocaleDateString() : 'Unknown';
 
   return createPortal(
-    <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-sm" onClick={onClose}>
+    <div className="fixed inset-0 z-[1000000] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-sm" onClick={(e) => { e.stopPropagation(); onClose(); }}>
       <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]" onClick={e => e.stopPropagation()}>
         
         {/* Header */}

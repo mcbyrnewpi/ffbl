@@ -127,6 +127,8 @@ flowchart TD
 
 Coming off the IL or NA list needs a level: the route refuses to activate a player who has none. The roster menus (`PlayerActionMenu`, `AddPlayerMenu`) ask `/api/players/level-options` when they open and list only the levels that pass; the trade moves window also shows the refused ones, with the reason.
 
+Linking a player to an MLB profile sends only the MLB id. The server fetches the full profile (`server/mlb/profile.ts`), career stats included, and saves nothing if MLB can't be reached: missing stats count as zero, so a partial profile would pass a veteran as a prospect. The roster menus offer the link to any player without a profile.
+
 **Eligibility by level**, from `checkMinorLeagueEligibility`. It reads the player's stored MLB profile; a player with no MLB data can't be verified and is rejected.
 
 | Level | Age | Career experience caps | Exemptions |

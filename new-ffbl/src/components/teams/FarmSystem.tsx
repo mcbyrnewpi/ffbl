@@ -245,10 +245,6 @@ export default function FarmSystem({ team, isMyTeam }: { team: any, isMyTeam: bo
           isOpen={!!linkingPlayer}
           onClose={() => setLinkingPlayer(null)}
           player={linkingPlayer}
-          onSuccess={() => {
-            setLinkingPlayer(null);
-            window.location.reload(); 
-          }}
         />
       )}
 

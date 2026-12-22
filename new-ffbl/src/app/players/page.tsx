@@ -451,7 +451,7 @@ function PlayerSearchContent() {
                 <div className="flex gap-2 w-full">
                   {!player.teamId && myTeamId && (
                     <AddPlayerMenu 
-                      playerId={player.id}
+                      player={player}
                       isAdding={addingId === player.id}
                       onAdd={(level) => handleAddToRoster(player, level)}
                     />

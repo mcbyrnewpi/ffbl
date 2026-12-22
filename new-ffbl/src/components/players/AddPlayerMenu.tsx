@@ -5,17 +5,20 @@ import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import LevelMenuItems, { useLevelOptions } from '@/components/roster/LevelMenuItems';
 import MenuPanel from '@/components/roster/MenuPanel';
+import { useMlbLink } from '@/components/roster/useMlbLink';
 import { legalLevels } from '@/lib/roster-menu';
 
 interface AddPlayerMenuProps {
-  playerId: string;
+  player: { id: string; mlbId?: number | null };
   onAdd: (level: string) => void;
   isAdding: boolean;
 }
 
-export default function AddPlayerMenu({ playerId, onAdd, isAdding }: AddPlayerMenuProps) {
+export default function AddPlayerMenu({ player, onAdd, isAdding }: AddPlayerMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const { options, isLoading } = useLevelOptions(playerId, isOpen);
+  const { options, isLoading } = useLevelOptions(player.id, isOpen);
+  // Reopen with his real levels once he's linked.
+  const { needsLink, openLink, linkModal } = useMlbLink(player, () => setIsOpen(true));
 
   return (
     <div className="relative flex-1">
@@ -40,9 +43,11 @@ export default function AddPlayerMenu({ playerId, onAdd, isAdding }: AddPlayerMe
             isLoading={isLoading}
             label={(level) => level}
             onChoose={(level) => { setIsOpen(false); onAdd(level); }}
+            onLink={needsLink ? () => { setIsOpen(false); openLink(); } : undefined}
           />
         </MenuPanel>
       )}
+      {linkModal}
     </div>
   );
 }

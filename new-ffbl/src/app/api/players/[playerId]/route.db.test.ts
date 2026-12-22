@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '@/lib/prisma';
 import { makeLeagueSettings, makeManager, makePlayer, makeProspect, makeTeam } from '@/server/test/factories';
 import { declineTrade, proposeTrade, type Actor } from '@/server/trades/engine';
@@ -19,6 +19,24 @@ beforeEach(async () => {
   promised = (await makeProspect({ teamId: A.teamId, lastName: 'Promised' })).id;
   moving = (await makePlayer({ teamId: A.teamId, lastName: 'Moving' })).id;
 });
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** The MLB Stats API answers with these people (or fails, given a status). Never the real one. */
+const mlbReturns = (people: object[], status = 200) => {
+  const fetchMock = vi.fn(async () => new Response(JSON.stringify({ people }), { status }));
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+};
+/** A 30-year-old MLB regular, as the Stats API describes him with career stats. */
+const veteran = {
+  id: 123,
+  birthDate: `${new Date().getUTCFullYear() - 30}-01-01`,
+  currentTeam: { id: 136, name: 'Seattle Mariners' },
+  stats: [{ type: { displayName: 'career' }, group: { displayName: 'hitting' }, splits: [{ stat: { atBats: 2615, gamesPlayed: 700 } }] }],
+};
 
 const patch = async (playerId: string, body: object) => {
   const req = new Request('http://localhost/api/players/x', { method: 'PATCH', body: JSON.stringify(body) });
@@ -59,7 +77,8 @@ describe('PATCH /api/players/[playerId] and pending trades (T7)', () => {
 
   it('still allows linking an MLB profile, which does not move him', async () => {
     await offer();
-    const res = await patch(moving, { mlbId: 123, mlbRawData: { currentAge: 25 } });
+    mlbReturns([veteran]);
+    const res = await patch(moving, { mlbId: 123 });
     expect(res.status).toBe(200);
     expect(res.body.mlbId).toBe(123);
   });
@@ -118,6 +137,40 @@ describe('PATCH /api/players/[playerId] and levels (R5)', () => {
         expect({ level: option.level, status: res.status }).toEqual({ level: option.level, status: option.ok ? 200 : 403 });
       }
     }
+  });
+});
+
+describe('PATCH /api/players/[playerId] linking an MLB profile', () => {
+  it('stores the full profile from MLB, so a just-linked veteran is refused in the minors', async () => {
+    const fetchMock = mlbReturns([veteran]);
+    // What the search in the browser has: no career stats. It must not be trusted.
+    const res = await patch(moving, { mlbId: 123, mlbRawData: { id: 123, currentTeam: veteran.currentTeam } });
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/personIds=123&hydrate=.*stats\(.*career/), expect.anything());
+    const player = await prisma.player.findUniqueOrThrow({ where: { id: moving } });
+    expect(player).toMatchObject({ mlbId: 123, mlbRawData: veteran, birthdate: new Date(veteran.birthDate) });
+    expect(levelOptions(eligibilityFactsFromPlayer(player), new Date()).filter((o) => o.ok).map((o) => o.level)).toEqual(['MLB']);
+    expect((await patch(moving, { level: 'AAA' })).status).toBe(403);
+  });
+
+  it.each([
+    ['MLB is failing', [], 503, 502, /couldn't reach MLB/i],
+    ['MLB has no such player', [], 404, 404, /no MLB profile/i],
+    ['MLB answers without the player', [], 200, 404, /no MLB profile/i],
+  ])('saves nothing when %s', async (_, people, mlbStatus, status, message) => {
+    mlbReturns(people, mlbStatus);
+    const before = await prisma.player.findUniqueOrThrow({ where: { id: moving } });
+    const res = await patch(moving, { mlbId: 123 });
+    expect(res.status).toBe(status);
+    expect(res.body.message).toMatch(message);
+    expect(await prisma.player.findUniqueOrThrow({ where: { id: moving } })).toEqual(before);
+  });
+
+  it('ignores profile data sent by the browser, which could fake eligibility', async () => {
+    const { id } = await makePlayer({ teamId: A.teamId, mlbId: 456, mlbRawData: { ...veteran, id: 456 } });
+    expect((await patch(id, { level: 'AAA', mlbRawData: { ...veteran, id: 456, stats: [] } })).status).toBe(403);
+    expect((await prisma.player.findUniqueOrThrow({ where: { id } })).mlbRawData).toEqual({ ...veteran, id: 456 });
   });
 });
 

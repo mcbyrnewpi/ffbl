@@ -1,6 +1,8 @@
 // src/app/api/players/route.ts
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { HttpError } from '@/server/http';
+import { fetchMlbProfile } from '@/server/mlb/profile';
 
 export async function GET(request: Request) {
   try {
@@ -132,10 +134,7 @@ export async function POST(request: Request) {
     }
 
     // Deep Hydration fetch (now including transactions)
-    const mlbRes = await fetch(`https://statsapi.mlb.com/api/v1/people?personIds=${mlbId}&hydrate=currentTeam,stats(group=[hitting,pitching,fielding],type=[yearByYear,season,career,projected]),transactions`);
-    const mlbData = await mlbRes.json();
-    
-    const richMlbRawData = mlbData.people?.[0] || {};
+    const richMlbRawData = await fetchMlbProfile(Number(mlbId));
 
     const rawBirthDate = richMlbRawData?.birthDate; 
     const birthdate = rawBirthDate ? new Date(rawBirthDate) : null;
@@ -212,6 +211,9 @@ export async function POST(request: Request) {
     return NextResponse.json(newPlayer, { status: 201 });
 
   } catch (error: any) {
+    if (error instanceof HttpError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    }
     console.error("Failed to import player:", error);
     
     if (error.code === 'P2002') {

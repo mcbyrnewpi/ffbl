@@ -3,7 +3,8 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { TransType } from '@prisma/client'; 
 import { checkMinorLeagueEligibility } from '@/lib/roster-rules';
-import { conflict, HttpError } from '@/server/http';
+import { badRequest, conflict, HttpError } from '@/server/http';
+import { fetchMlbProfile } from '@/server/mlb/profile';
 import { classifyMove } from '@/server/roster/moves';
 import { assertNotCommitted } from '@/server/trades/commitments';
 import { tradeTransaction } from '@/server/trades/transaction';
@@ -28,7 +29,15 @@ export async function PATCH(
     const newLevel = body.level !== undefined ? body.level : currentPlayer.level;
     const newStatus = body.status !== undefined ? body.status : currentPlayer.status;
     const newMlbId = body.mlbId !== undefined ? body.mlbId : currentPlayer.mlbId;
-    const newMlbRawData = body.mlbRawData !== undefined ? body.mlbRawData : currentPlayer.mlbRawData;
+    // Linking stores the full profile fetched from MLB, never the browser's copy: the rules
+    // read career stats from it, and a search result has none.
+    const isLinking = newMlbId !== null && newMlbId !== currentPlayer.mlbId;
+    if (isLinking && !(Number.isInteger(newMlbId) && newMlbId > 0)) {
+      throw badRequest('That is not a valid MLB id.');
+    }
+    const profile = isLinking ? await fetchMlbProfile(newMlbId) : null;
+    const newMlbRawData = profile ?? currentPlayer.mlbRawData;
+    const newBirthdate = profile?.birthDate ? new Date(profile.birthDate) : currentPlayer.birthdate;
     
     // Extract retroactive date
     const retroactiveDate = body.retroactiveDate; 
@@ -95,7 +104,7 @@ export async function PATCH(
       const isActivating = isComingOffList;
 
       if (isMovingToOrWithinMinors || isActivating) {
-        const playerToCheck = { ...currentPlayer, mlbRawData: newMlbRawData };
+        const playerToCheck = { ...currentPlayer, mlbId: newMlbId, birthdate: newBirthdate, mlbRawData: newMlbRawData };
         
         // 1. Is this specific player eligible for this level?
         const playerCheck = checkMinorLeagueEligibility(playerToCheck, newLevel);
@@ -180,7 +189,7 @@ export async function PATCH(
           level: newLevel,
           status: newStatus,
           mlbId: newMlbId,           
-          mlbRawData: newMlbRawData, 
+          ...(profile ? { mlbRawData: profile, birthdate: newBirthdate } : {}),
           il60UnlockDate: newIl60UnlockDate !== undefined ? newIl60UnlockDate : null
         },
         include: { team: true }, 
