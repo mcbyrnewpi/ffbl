@@ -219,7 +219,10 @@ export default function TradeFlowDiagram({ tradeAssetsList, involvedTeamIds, get
         proOptions={{ hideAttribution: true }}
         nodesDraggable={false}
         nodesConnectable={false}
-        zoomOnScroll={true}
+        // The mouse wheel scrolls the page, not the diagram: zooming on scroll trapped it.
+        // Pinch and drag still zoom and pan.
+        zoomOnScroll={false}
+        preventScrolling={false}
         panOnDrag={true}
       >
         <Background color="#e2e8f0" gap={20} size={1} />
