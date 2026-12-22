@@ -7,8 +7,12 @@ import { movePlayerIds, readStoredMoves } from './schemas';
 
 type Locked = { isTradeLocked: boolean; pendingTradeId: string | null };
 
-async function lockView(viewer: Viewer | null, now: Date) {
-  const trades = await loadLiveTrades(prisma, now);
+/**
+ * Which players and picks live trades hold, and which trade to link for each one the viewer
+ * may open. `exceptTradeId` leaves one trade out: a counter-offer frees the original's assets.
+ */
+export async function lockView(viewer: Viewer | null, now: Date, exceptTradeId?: string) {
+  const trades = (await loadLiveTrades(prisma, now)).filter((t) => t.id !== exceptTradeId);
   const locked = computeLocks(trades, now);
 
   const playerLink = new Map<string, string>();
