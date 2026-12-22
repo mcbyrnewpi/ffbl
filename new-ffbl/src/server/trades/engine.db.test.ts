@@ -326,7 +326,7 @@ describe('one live commitment per asset (T7)', () => {
   it('refuses a second outgoing offer with the same player or pick', async () => {
     await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B), pickTo(A, kA, B)] });
     const again = proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, C)] });
-    expect(await message(again)).toMatch(/Player Alpha is already in one of your pending trades/);
+    expect(await message(again)).toMatch(/Player Alpha is already in one of your proposed trades/);
     await rejects(proposeTrade(A, { initiatingTeamId: A.teamId, assets: [pickTo(A, kA, C)] }), 409);
     expect(await prisma.trade.count()).toBe(1);
   });
@@ -334,7 +334,7 @@ describe('one live commitment per asset (T7)', () => {
   it("refuses a rival's offer for a committed player, without saying whose trade he is in", async () => {
     await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B)] });
     const text = await message(proposeTrade(C, { initiatingTeamId: C.teamId, assets: [swap(A, pA, C), swap(C, pC, A)] }));
-    expect(text).toMatch(/Player Alpha is in a pending trade/);
+    expect(text).toMatch(/Player Alpha is in a proposed trade/);
     expect(text).not.toContain('Bullet Club');
   });
 

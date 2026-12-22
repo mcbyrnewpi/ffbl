@@ -64,7 +64,7 @@ describe('PATCH /api/players/[playerId] and pending trades (T7)', () => {
 
     expect(res.status).toBe(409);
     // The roster menus show `message`; newer screens show `error`.
-    expect(res.body.message).toMatch(/Player Promised is already in one of your pending trades/);
+    expect(res.body.message).toMatch(/Player Promised is already in one of your proposed trades/);
     expect(res.body.error).toBe(res.body.message);
     expect(await prisma.player.findUniqueOrThrow({ where: { id: promised } })).toEqual(before);
     expect(await prisma.transaction.count()).toBe(0);

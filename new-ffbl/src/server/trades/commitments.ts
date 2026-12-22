@@ -76,11 +76,11 @@ export async function assertNotCommitted(
     ownerId = pick.currentOwnerId;
   }
 
-  // Another team learns only that the asset is in *a* pending trade, not which one.
+  // Another team learns only that the asset is in *a* proposed trade, not which one.
   throw conflict(
     ownerId === input.actingTeamId
-      ? `${label} is already in one of your pending trades. Withdraw or decline it first.`
-      : `${label} is in a pending trade, so can't be part of another offer right now.`,
+      ? `${label} is already in one of your proposed trades. Withdraw or decline it first.`
+      : `${label} is in a proposed trade, so can't be part of another offer right now.`,
   );
 }
 

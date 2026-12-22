@@ -344,7 +344,7 @@ export default function CorrespondingMovesModal({
                           </span>
                           {player.isTradeLocked && (
                             <span className="flex items-center gap-1 text-xs font-medium text-slate-600 mt-0.5">
-                              <Lock size={12} aria-hidden="true" className="shrink-0" /> Trade proposed
+                              <Lock size={12} aria-hidden="true" className="shrink-0" /> In trade
                             </span>
                           )}
                           {il60Until && (
