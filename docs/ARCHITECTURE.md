@@ -108,7 +108,7 @@ Other modelling choices worth knowing:
 
 ### Roster rules ("the Bouncer")
 
-The rules live in `src/lib/roster-rules.ts`. Every player move goes through `PATCH /api/players/[playerId]`, which runs these checks in order. First, who may make it (`server/roster/permissions.ts`): any manager of a team, co-managers included, moves his own team's players and claims free agents onto his own team; links an MLB profile only for his own players and free agents; sending a player to another team takes a trade; the commissioner may do anything.
+The rules live in `src/lib/roster-rules.ts`. Every player move goes through `PATCH /api/players/[playerId]`, which runs these checks in order. First, who may make it (`server/roster/permissions.ts`): any manager of a team, co-managers included, moves his own team's players and claims free agents onto his own team; links an MLB profile only for his own players and free agents, and only a first link (changing or removing one is the commissioner's), and the profile must match the player's surname, first initial and birthdate (`server/mlb/link-check.ts`; the commissioner can link past a mismatch); sending a player to another team takes a trade; the commissioner may do anything.
 
 ```mermaid
 flowchart TD

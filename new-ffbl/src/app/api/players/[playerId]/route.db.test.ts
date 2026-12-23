@@ -47,6 +47,10 @@ const mlbReturns = (people: object[], status = 200) => {
 /** A 30-year-old MLB regular, as the Stats API describes him with career stats. */
 const veteran = {
   id: 123,
+  // The name of the test player `moving`, so linking him passes the name check.
+  firstName: 'Player',
+  lastName: 'Moving',
+  fullName: 'Player Moving',
   birthDate: `${new Date().getUTCFullYear() - 30}-01-01`,
   currentTeam: { id: 136, name: 'Seattle Mariners' },
   stats: [{ type: { displayName: 'career' }, group: { displayName: 'hitting' }, splits: [{ stat: { atBats: 2615, gamesPlayed: 700 } }] }],
@@ -179,6 +183,36 @@ describe('PATCH /api/players/[playerId] linking an MLB profile', () => {
     expect(res.status).toBe(status);
     expect(res.body.message).toMatch(message);
     expect(await prisma.player.findUniqueOrThrow({ where: { id: moving } })).toEqual(before);
+  });
+
+  it('refuses a profile with another name and saves nothing, pointing to the commissioner', async () => {
+    mlbReturns([{ ...veteran, firstName: 'Jackson', lastName: 'Holliday', fullName: 'Jackson Holliday' }]);
+    const before = await prisma.player.findUniqueOrThrow({ where: { id: moving } });
+    const res = await patch(moving, { mlbId: 123 });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/Jackson Holliday, not Player Moving.*ask the commissioner/);
+    expect(await prisma.player.findUniqueOrThrow({ where: { id: moving } })).toEqual(before);
+  });
+
+  it('lets the commissioner link past a name mismatch', async () => {
+    signInAs(null, 'COMMISH', false);
+    mlbReturns([{ ...veteran, firstName: 'Jackson', lastName: 'Holliday', fullName: 'Jackson Holliday' }]);
+    expect((await patch(moving, { mlbId: 123 })).status).toBe(200);
+  });
+
+  it('leaves changing or removing a link to the commissioner', async () => {
+    const { id } = await makePlayer({ teamId: A.teamId, firstName: 'Player', lastName: 'Moving', mlbId: 456 });
+    const fetchMock = mlbReturns([veteran]);
+    for (const mlbId of [123, null]) {
+      const res = await patch(id, { mlbId });
+      expect(res.status).toBe(403);
+      expect(res.body.message).toMatch(/up to the commissioner/);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect((await prisma.player.findUniqueOrThrow({ where: { id } })).mlbId).toBe(456);
+
+    signInAs(null, 'COMMISH', false);
+    expect((await patch(id, { mlbId: 123 })).status).toBe(200);
   });
 
   it('ignores profile data sent by the browser, which could fake eligibility', async () => {

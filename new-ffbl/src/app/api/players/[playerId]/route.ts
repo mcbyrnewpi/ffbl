@@ -6,6 +6,8 @@ import { checkMinorLeagueEligibility } from '@/lib/roster-rules';
 import { badRequest, conflict, forbidden, HttpError } from '@/server/http';
 import { requireSession } from '@/server/auth';
 import { playerChangeRefusal } from '@/server/roster/permissions';
+import { isCommish } from '@/server/roles';
+import { linkMismatch } from '@/server/mlb/link-check';
 import { fetchMlbProfile } from '@/server/mlb/profile';
 import { classifyMove } from '@/server/roster/moves';
 import { assertNotCommitted } from '@/server/trades/commitments';
@@ -42,6 +44,10 @@ export async function PATCH(
       throw badRequest('That is not a valid MLB id.');
     }
     const profile = isLinking ? await fetchMlbProfile(newMlbId) : null;
+    // Self-service linking: the profile has to look like this player (link-check.ts). The
+    // commissioner can link past a mismatch, for the rare genuine one.
+    const mismatch = profile && !isCommish(viewer) ? linkMismatch(currentPlayer, profile) : null;
+    if (mismatch) throw badRequest(`${mismatch} If it really is him, ask the commissioner to link it.`);
     const newMlbRawData = profile ?? currentPlayer.mlbRawData;
     const newBirthdate = profile?.birthDate ? new Date(profile.birthDate) : currentPlayer.birthdate;
     

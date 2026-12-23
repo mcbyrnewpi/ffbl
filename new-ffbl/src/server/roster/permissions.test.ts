@@ -29,10 +29,16 @@ describe('playerChangeRefusal', () => {
     expect(playerChangeRefusal(manager('A'), freeAgent, { ...freeAgent, teamId: 'B' })).toMatch(/free agents to your own team/);
   });
 
-  it('lets a manager link his own players and free agents, not other teams\' players', () => {
+  it("lets a manager link his own players and free agents, not other teams' players", () => {
     expect(playerChangeRefusal(manager('A'), { ...ours, mlbId: null }, ours)).toBeNull();
     expect(playerChangeRefusal(manager('A'), { ...freeAgent, mlbId: null }, freeAgent)).toBeNull();
     expect(playerChangeRefusal(manager('A'), { ...theirs, mlbId: null }, theirs)).toMatch(/link your own team's players and free agents/);
+  });
+
+  it('leaves changing or removing an existing link to the commissioner', () => {
+    expect(playerChangeRefusal(manager('A'), ours, { ...ours, mlbId: 2 })).toMatch(/up to the commissioner/);
+    expect(playerChangeRefusal(manager('A'), ours, { ...ours, mlbId: null })).toMatch(/up to the commissioner/);
+    expect(playerChangeRefusal(commish, ours, { ...ours, mlbId: null })).toBeNull();
   });
 
   it('refuses a user with no team', () => {
