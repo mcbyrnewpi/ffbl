@@ -15,3 +15,21 @@ export function timeLeft(expiresAt: Date, now: Date): string {
   if (minutes < 24 * 60) return plural(Math.floor(minutes / 60), 'hour');
   return plural(Math.floor(minutes / (24 * 60)), 'day');
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A moment in league time: "9:14 PM ET on Fri, Dec 26". */
+export function etMoment(d: Date): string {
+  const time = d.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+  const day = d.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' });
+  return `${time} ET on ${day}`;
+}
+
+/**
+ * When an offer expires: the moment itself, since a countdown in whole days reads a fresh
+ * 3-day offer as "2 days". In the last 24 hours a countdown is added, when it helps most.
+ */
+export function expiryText(expiresAt: Date, now: Date): string {
+  const soon = expiresAt.getTime() - now.getTime() < DAY_MS;
+  return `Expires at ${etMoment(expiresAt)}${soon ? ` (in ${timeLeft(expiresAt, now)})` : ''}`;
+}

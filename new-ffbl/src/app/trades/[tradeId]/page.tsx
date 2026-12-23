@@ -9,7 +9,7 @@ import TradeActionButtons from '@/components/trades/TradeActionButtons';
 import AcceptMovesSection from '@/components/trades/AcceptMovesSection';
 import TradeMediaSection from '@/components/trades/TradeMediaSection';
 import { expireTradesAfterResponse } from '@/server/trades/expire-after';
-import { displayStatus, timeLeft } from '@/server/trades/expiry';
+import { displayStatus, expiryText } from '@/server/trades/expiry';
 import { stuckTeams } from '@/server/trades/engine';
 import { heldView } from '@/server/trades/held-view';
 import { loadAcceptMoves } from '@/server/trades/accept-moves';
@@ -90,7 +90,7 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
         {status}
       </span>
       {status === 'PENDING' && trade.expiresAt && (
-        <span className="text-sm font-medium text-slate-500">Expires in {timeLeft(trade.expiresAt, now)}</span>
+        <span className="text-sm font-medium text-slate-500">{expiryText(trade.expiresAt, now)}</span>
       )}
     </div>
   );

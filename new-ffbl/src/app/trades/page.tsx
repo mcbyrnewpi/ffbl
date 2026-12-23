@@ -9,7 +9,7 @@ import RecentTrades from '@/components/trades/RecentTrades';
 import PageContainer from '@/components/layout/PageContainer';
 import PageHeader from '@/components/layout/PageHeader';
 import { expireTradesAfterResponse } from '@/server/trades/expire-after';
-import { timeLeft } from '@/server/trades/expiry';
+import { expiryText } from '@/server/trades/expiry';
 
 export default async function TradesDashboard() {
   expireTradesAfterResponse();
@@ -146,7 +146,7 @@ export default async function TradesDashboard() {
                   </div>
                   <div className="text-xs sm:text-sm text-slate-400 font-medium">
                     Proposed {new Date(trade.createdAt).toLocaleDateString()}
-                    {trade.expiresAt && <span className="text-red-500 ml-1 block sm:inline-block mt-1 sm:mt-0">(Expires in {timeLeft(trade.expiresAt, now)})</span>}
+                    {trade.expiresAt && <span className="text-red-500 ml-1 block sm:inline-block mt-1 sm:mt-0">· {expiryText(trade.expiresAt, now)}</span>}
                   </div>
                 </div>
                 
