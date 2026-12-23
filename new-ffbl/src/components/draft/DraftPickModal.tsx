@@ -7,12 +7,15 @@ import { Search, Loader2, X, CheckCircle2, Cloud } from "lucide-react";
 export default function DraftPickModal({ 
   isOpen, 
   onClose, 
-  activePick, 
-  onPickComplete 
-}: { 
-  isOpen: boolean; 
-  onClose: () => void; 
+  activePick,
+  forTeamName,
+  onPickComplete
+}: {
+  isOpen: boolean;
+  onClose: () => void;
   activePick: any;
+  /** Set when the commissioner is picking for another team. */
+  forTeamName?: string;
   onPickComplete: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -57,7 +60,9 @@ export default function DraftPickModal({
   const handleDraftPlayer = async (player: any) => {
     const msg = player.isExternal 
       ? `Drafting ${player.firstName} ${player.lastName} will import them from the MLB Database. Proceed?` 
-      : `Are you sure you want to draft ${player.firstName} ${player.lastName} with the ${activePick.pickNumber} overall pick?`;
+      : forTeamName
+        ? `Draft ${player.firstName} ${player.lastName} for ${forTeamName} with pick ${activePick.pickNumber}?`
+        : `Are you sure you want to draft ${player.firstName} ${player.lastName} with the ${activePick.pickNumber} overall pick?`;
       
     if (!confirm(msg)) return;
     
@@ -125,8 +130,17 @@ export default function DraftPickModal({
         {/* Header */}
         <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center shrink-0">
           <div>
-            <h2 className="font-black text-slate-900 uppercase tracking-tight">You Are On The Clock</h2>
-            <p className="text-xs font-bold text-slate-500">With the <span className="text-blue-600">{activePick.pickNumber} overall pick</span>, you select...</p>
+            {forTeamName ? (
+              <>
+                <h2 className="font-black text-slate-900 tracking-tight">Picking for {forTeamName}</h2>
+                <p className="text-xs font-bold text-slate-500">With pick <span className="text-blue-600">{activePick.pickNumber}</span>, {forTeamName} selects...</p>
+              </>
+            ) : (
+              <>
+                <h2 className="font-black text-slate-900 uppercase tracking-tight">You Are On The Clock</h2>
+                <p className="text-xs font-bold text-slate-500">With the <span className="text-blue-600">{activePick.pickNumber} overall pick</span>, you select...</p>
+              </>
+            )}
           </div>
           <button onClick={onClose} className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-200 rounded-full transition-colors">
             <X size={20} />

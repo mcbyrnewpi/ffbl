@@ -216,6 +216,18 @@ export default function DraftRoomPage() {
                     <ArrowRightLeft size={18} /> Trade Pick
                   </button>
                 </div>
+              ) : isCommish ? (
+                // Commissioner override: the server lets the commissioner use any pick (server/draft/service.ts),
+                // so an absent manager's pick can be made from here.
+                <div className="flex flex-col gap-2 w-full md:w-auto shrink-0 text-center">
+                  <button
+                    onClick={() => setIsSearchModalOpen(true)}
+                    className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 px-6 rounded-xl flex items-center justify-center gap-2 transition-all shadow-md"
+                  >
+                    <UserPlus size={18} aria-hidden="true" /> Make pick for {activePick.currentOwner.name}
+                  </button>
+                  <p className="text-xs font-medium text-slate-500">Commissioner only</p>
+                </div>
               ) : userTeamId ? (
                 <div className="bg-slate-50 border border-slate-200 rounded-xl px-6 py-4 text-center shrink-0">
                   <p className="text-sm font-bold text-slate-900">Waiting on Selection...</p>
@@ -346,6 +358,7 @@ export default function DraftRoomPage() {
         isOpen={isSearchModalOpen}
         onClose={() => setIsSearchModalOpen(false)}
         activePick={activePick}
+        forTeamName={activePick && activePick.currentOwner.id !== userTeamId ? activePick.currentOwner.name : undefined}
         onPickComplete={() => {
            fetchData(); 
         }}
