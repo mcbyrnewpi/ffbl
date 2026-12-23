@@ -168,13 +168,8 @@ export default function TransactionWire({ teamId }: { teamId?: string }) {
               <div className="flex-grow">
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-lg">
-                    {tx.mlbId ? (
-                      <Link href={`/players/${tx.mlbId}`} className="hover:underline hover:text-blue-600">
-                        {tx.playerName}
-                      </Link>
-                    ) : (
-                      <span>{tx.playerName}</span>
-                    )}
+                    {/* Plain text until a player page exists (step 8): the old /players/<mlbId> link was a 404. */}
+                    <span>{tx.playerName}</span>
                   </span>
                   {tx.era === 'LEGACY' && (
                     <span className="inline-flex items-center justify-center bg-slate-200 text-slate-600 rounded-md px-2 py-0.5 text-[10px] font-black uppercase tracking-wider flex-shrink-0">
