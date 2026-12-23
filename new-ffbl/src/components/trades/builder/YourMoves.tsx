@@ -108,7 +108,7 @@ export default function YourMoves({ incoming, roster, impact, overFromTrade, own
                         disabled={checking || readOnly}
                         value={placements[p.id] ?? ''}
                         onChange={(e) => onPlace(p.id, e.target.value as Placement)}
-                        className={`h-10 rounded-lg border px-2 text-sm disabled:opacity-60 ${placements[p.id] ? 'border-slate-300 bg-white text-slate-900' : 'border-amber-400 bg-amber-50 text-amber-900'}`}
+                        className={`h-10 w-48 max-w-full rounded-lg border px-2 text-sm disabled:opacity-60 ${placements[p.id] ? 'border-slate-300 bg-white text-slate-900' : 'border-amber-400 bg-amber-50 text-amber-900'}`}
                       >
                         <option value="">Choose a level…</option>
                         {levelsFor(p.id).map((l) => (
@@ -182,7 +182,7 @@ export default function YourMoves({ incoming, roster, impact, overFromTrade, own
                                 disabled={checking || readOnly}
                                 value={own[p.id] ?? ''}
                                 onChange={(e) => onOwn(p.id, e.target.value as OwnChoice)}
-                                className="h-10 rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 disabled:opacity-60"
+                                className="h-10 w-48 max-w-full rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 disabled:opacity-60"
                               >
                                 <option value="">{p.status === 'ACTIVE' ? 'Keep' : `Keep on ${ON_LIST[p.status]}`}</option>
                                 {p.il60Until

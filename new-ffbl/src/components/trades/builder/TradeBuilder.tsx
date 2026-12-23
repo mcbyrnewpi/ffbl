@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, ArrowLeft, Plus, Search } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Plus, Search, X } from 'lucide-react';
 import { pickName, pickTradeName } from '@/lib/picks';
 import { addAsset, addTeam, onlyLevels, receiversFor, removeAsset, removeTeam, rosterImpact, yourMoves, type AssetKind, type TradeDraft } from '@/lib/trade-draft';
 import { fetchLevelOptions } from '@/lib/level-options';
@@ -72,10 +72,13 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
   const [levelOptions, setLevelOptions] = useState<Record<string, LevelOption[]>>({});
   const [checkingLevels, setCheckingLevels] = useState(false);
   const [levelsFailed, setLevelsFailed] = useState(false);
+  // A message shows only when something is taken out, with Undo. Adding needs none: the row
+  // says "In trade" and the tray count changes, so screen readers get a quiet announcement.
   const [toast, setToast] = useState<{
     text: string;
     undo?: TradeDraft;
   } | null>(null);
+  const [announcement, setAnnouncement] = useState('');
   // Your corresponding moves, chosen on the review step and kept if you go back to edit.
   const [own, setOwn] = useState<Record<string, OwnChoice>>({});
   const [placements, setPlacements] = useState<Record<string, Placement>>({});
@@ -157,10 +160,7 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
   };
 
   const commit = (asset: Pending, toTeamId: string) => {
-    setToast({
-      text: `${asset.name} added, going to ${teamName(toTeamId)}.`,
-      undo: draft,
-    });
+    setAnnouncement(`${asset.name} added, going to ${teamName(toTeamId)}.`);
     setDraft((d) => addAsset(d, asset, toTeamId));
     setPending(null);
   };
@@ -193,14 +193,21 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
   };
   const otherTeams = teams.filter((t) => !draft.teamIds.includes(t.id));
 
+  // Taking a team out takes its assets with it, so that's undoable.
+  const takeOutTeam = (id: string) => {
+    const lost = draft.assets.filter((a) => a.fromTeamId === id || a.toTeamId === id).length;
+    const before = draft;
+    setDraft((d) => removeTeam(d, id));
+    if (browsing === id) setBrowsing(viewerTeamId);
+    if (lost > 0) setToast({ text: `${teamName(id)} taken out, with ${lost} asset${lost === 1 ? '' : 's'}.`, undo: before });
+    else setAnnouncement(`${teamName(id)} taken out of the trade.`);
+  };
+
   const deal = (compact: boolean) => (
     <DealPanel
       teams={dealTeams}
       compact={compact}
-      onRemoveTeam={(id) => {
-        setDraft((d) => removeTeam(d, id));
-        if (browsing === id) setBrowsing(viewerTeamId);
-      }}
+      onRemoveTeam={takeOutTeam}
       onRemoveAsset={(id) => setDraft((d) => removeAsset(d, id))}
       onBrowse={(id) => {
         setBrowsing(id);
@@ -306,22 +313,32 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
   };
 
   // Whose assets to show, and adding a team.
+  // Each other team in the trade has its own ×, so taking one out is a tap on any screen.
   const teamTabs = (
-    <div className="flex flex-wrap gap-2" role="tablist" aria-label="Whose assets to show">
-      {draft.teamIds.map((id) => (
-        <button
-          key={id}
-          type="button"
-          role="tab"
-          aria-selected={browsing === id}
-          onClick={() => setBrowsing(id)}
-          className={`h-10 rounded-lg border px-3 text-sm font-medium ${browsing === id ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'}`}
-        >
-          {teamName(id)}
-        </button>
-      ))}
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Whose assets to show">
+      {draft.teamIds.map((id) => {
+        const on = browsing === id;
+        const removable = id !== viewerTeamId;
+        return (
+          <div key={id} className={`flex h-11 overflow-hidden rounded-lg border ${on ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'}`}>
+            <button type="button" aria-pressed={on} onClick={() => setBrowsing(id)} className={`h-full text-sm font-medium ${removable ? 'pl-3 pr-1' : 'px-3'}`}>
+              {teamName(id)}
+            </button>
+            {removable && (
+              <button
+                type="button"
+                onClick={() => takeOutTeam(id)}
+                aria-label={`Take ${teamName(id)} out of the trade`}
+                className={`flex h-full w-10 items-center justify-center ${on ? 'text-blue-100 hover:bg-blue-700' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        );
+      })}
       {!draft.teamIds.includes(browsing) && (
-        <button type="button" role="tab" aria-selected className="h-10 rounded-lg border border-blue-600 bg-blue-600 px-3 text-sm font-medium text-white">
+        <button type="button" aria-pressed className="h-11 rounded-lg border border-blue-600 bg-blue-600 px-3 text-sm font-medium text-white">
           {teamName(browsing)}
         </button>
       )}
@@ -329,7 +346,7 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
         <button
           type="button"
           onClick={() => setAddingTeam(true)}
-          className="flex h-10 items-center gap-1 rounded-lg border border-dashed border-slate-300 px-3 text-sm font-medium text-slate-600 hover:border-blue-400 hover:text-blue-700"
+          className="flex h-11 items-center gap-1 rounded-lg border border-dashed border-slate-300 px-3 text-sm font-medium text-slate-600 hover:border-blue-400 hover:text-blue-700"
         >
           <Plus size={16} aria-hidden="true" /> Add team
         </button>
@@ -337,10 +354,15 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
     </div>
   );
 
+  const announcer = (
+    <p role="status" className="sr-only">
+      {announcement}
+    </p>
+  );
   const toastEl = toast && (
     <div
       role="status"
-      className="fixed inset-x-4 bottom-24 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-lg bg-slate-900 px-4 py-3 text-sm text-white shadow-lg lg:inset-x-auto lg:right-6 lg:bottom-6 lg:mx-0 lg:w-96"
+      className="fixed inset-x-4 bottom-28 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-lg bg-slate-900 px-4 py-3 text-sm text-white shadow-lg lg:inset-x-auto lg:right-6 lg:bottom-6 lg:mx-0 lg:w-96"
     >
       <span className="min-w-0 truncate">{toast.text}</span>
       <div className="flex shrink-0 gap-1">
@@ -402,11 +424,12 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
             const gives = draft.assets.filter((a) => a.fromTeamId === t.id);
             return (
               <section key={t.id} aria-labelledby={`rv-${t.id}`} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-                <div className="flex items-baseline justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
-                  <h3 id={`rv-${t.id}`} className="text-sm font-semibold text-slate-900">
-                    {t.name} {t.isViewer && <span className="font-normal text-slate-500">(you)</span>}
+                <div className="flex items-baseline justify-between gap-2 bg-slate-800 px-4 py-3 text-white">
+                  {/* "!": the global heading colour would win otherwise (see DealPanel). */}
+                  <h3 id={`rv-${t.id}`} className="text-sm font-semibold !text-white">
+                    {t.name} {t.isViewer && <span className="font-normal text-slate-300">(you)</span>}
                   </h3>
-                  <span className="text-xs text-slate-600">
+                  <span className="text-xs text-slate-300">
                     Gets {t.receives.length} · Gives {gives.length}
                   </span>
                 </div>
@@ -515,12 +538,13 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
           </div>
         </div>
         {toastEl}
+        {announcer}
       </div>
     );
   }
 
   return (
-    <div className="pb-28 lg:pb-0">
+    <div className="pb-32 lg:pb-0">
       {deadlinePassed && (
         <p role="status" className="mb-4 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           <AlertTriangle size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
@@ -609,7 +633,7 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
       </div>
 
       {/* Phone tray */}
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white px-4 py-3 shadow-lg lg:hidden">
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white px-4 py-4 shadow-lg lg:hidden">
         <button type="button" onClick={() => setDealOpen(true)} className="flex w-full items-center justify-between gap-3 text-left">
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold text-slate-900">
@@ -627,7 +651,7 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
               <div className="text-xs text-slate-500">Tap to see the trade and each roster after it</div>
             )}
           </div>
-          <span className="shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700">View</span>
+          <span className="flex h-12 shrink-0 items-center rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-700">View</span>
         </button>
       </div>
 
@@ -681,6 +705,7 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
       )}
 
       {toastEl}
+      {announcer}
     </div>
   );
 }
