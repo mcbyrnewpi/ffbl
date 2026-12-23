@@ -86,6 +86,15 @@ export async function undoPick(viewer: Viewer, input: { draftPickId: string }, n
     if (!pick) throw notFound('That pick does not exist.');
     if (!pick.playerId) throw badRequest('No player has been drafted with this pick.');
 
+    // Undo is for a mistaken pick, fixed straight away. Once the player has moved on, taking him
+    // back would undo more than the pick (owner, 2026-12-23): use roster moves instead.
+    const player = await tx.player.findUniqueOrThrow({ where: { id: pick.playerId } });
+    const name = `${player.firstName} ${player.lastName}`;
+    if (player.teamId !== pick.currentOwnerId) throw conflict(`${name} has been traded since the pick. Use roster moves instead.`);
+    if (player.level !== null) throw conflict(`${name} has been placed since the pick. Use roster moves instead.`);
+    if ((await loadLiveTrades(tx, now)).some((t) => t.assets.some((a) => a.playerId === player.id)))
+      throw conflict(`${name} is in a pending trade. It has to be withdrawn or declined before the pick can be undone.`);
+
     await tx.player.update({ where: { id: pick.playerId }, data: { teamId: null } });
     await tx.draftPick.update({ where: { id: pick.id }, data: { playerId: null, pickTime: null } });
     // A mistaken pick shouldn't show in league history.

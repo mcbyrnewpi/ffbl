@@ -168,6 +168,42 @@ describe('undoPick', () => {
   });
 });
 
+describe('undoPick after the player has moved on', () => {
+  // Undo is for a mistaken pick, fixed straight away. Once the player has been placed, traded or
+  // offered, roster moves and trades are the way to change things (owner, 2026-12-23).
+  let p: string;
+  beforeEach(async () => {
+    p = await freeAgent({ firstName: 'Eli', lastName: 'Willits' });
+    await draft(viewer(A), { draftPickId: first, playerId: p });
+  });
+
+  it('refuses once he has been placed', async () => {
+    await prisma.player.update({ where: { id: p }, data: { level: 'A' } });
+    expect(await refusal(undoPick(commish, { draftPickId: first }))).toEqual({
+      status: 409,
+      message: 'Eli Willits has been placed since the pick. Use roster moves instead.',
+    });
+    expect((await prisma.draftPick.findUniqueOrThrow({ where: { id: first } })).playerId).toBe(p);
+  });
+
+  it('refuses once he has been traded, rather than taking him off his new team', async () => {
+    await prisma.player.update({ where: { id: p }, data: { teamId: B.teamId } });
+    expect(await refusal(undoPick(commish, { draftPickId: first }))).toEqual({
+      status: 409,
+      message: 'Eli Willits has been traded since the pick. Use roster moves instead.',
+    });
+    expect((await prisma.player.findUniqueOrThrow({ where: { id: p } })).teamId).toBe(B.teamId);
+  });
+
+  it('refuses while he is in a pending offer', async () => {
+    await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [{ fromTeamId: A.teamId, toTeamId: B.teamId, playerId: p }] });
+    expect(await refusal(undoPick(commish, { draftPickId: first }))).toEqual({
+      status: 409,
+      message: 'Eli Willits is in a pending trade. It has to be withdrawn or declined before the pick can be undone.',
+    });
+  });
+});
+
 describe('forfeiting a pick (docked as a punishment)', () => {
   const reason = 'Late roster submission, 2026';
 
