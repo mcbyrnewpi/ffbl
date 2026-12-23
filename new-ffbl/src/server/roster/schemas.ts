@@ -13,3 +13,8 @@ export const MoveBodySchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional(),
 });
+
+/** POST /api/teams/[teamId]/placements: a level for each player being placed. */
+export const PlacementsBodySchema = z.object({
+  placements: z.array(z.object({ playerId: z.string().min(1), level: LevelSchema })).min(1, 'Choose a level for at least one player.').max(60),
+});

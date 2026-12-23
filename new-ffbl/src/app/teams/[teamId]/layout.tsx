@@ -51,7 +51,8 @@ export default async function TeamLayout({ children, params }: { children: React
 
   const stats = {
     mlb: team.players.filter(p => p.level === 'MLB' && p.status === 'ACTIVE').length,
-    minors: team.players.filter(p => p.level !== 'MLB' && p.status === 'ACTIVE').length,
+    // Players with no level are waiting to be placed (R6), not in the minors.
+    minors: team.players.filter(p => p.level !== 'MLB' && p.level !== null && p.status === 'ACTIVE').length,
     il: team.players.filter(p => p.status !== 'ACTIVE' && p.status !== 'NA').length,
     na: team.players.filter(p => p.status === 'NA').length,
     picks: draftPickCount,
