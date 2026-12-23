@@ -249,9 +249,10 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
   const overText = (t: DealTeam) => {
     const over = t.impact
       .filter((r) => r.over > 0)
-      .map((r) => `${r.label} by ${r.over}`)
-      .join(', ');
-    return t.isViewer ? `You'd be over at ${over}. Make room in Your moves below.` : `${t.name} would be over at ${over}. They'd make room when they accept.`;
+      .map((r) => `${r.over} over at ${r.label}`)
+      .join(' and ');
+    // Another team's limits are its own business: a note, not a warning.
+    return t.isViewer ? `You'd be ${over}. Make room in Your moves below.` : `${t.name} would be ${over}. They'll choose their moves when they approve.`;
   };
 
   // The review step replaces the builder on the same page; "Back to edit" returns with the
@@ -430,12 +431,15 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
                   </p>
                   <p className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Roster after this trade</p>
                   <RosterImpactStrip rows={t.impact} compact />
-                  {t.impact.some((r) => r.over > 0) && (
-                    <p className="mt-2 flex items-start gap-1 text-xs text-amber-900">
-                      <AlertTriangle size={12} aria-hidden="true" className="mt-0.5 shrink-0" />
-                      {overText(t)}
-                    </p>
-                  )}
+                  {t.impact.some((r) => r.over > 0) &&
+                    (t.isViewer ? (
+                      <p className="mt-2 flex items-start gap-1 text-xs text-amber-900">
+                        <AlertTriangle size={12} aria-hidden="true" className="mt-0.5 shrink-0" />
+                        {overText(t)}
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-xs text-slate-600">{overText(t)}</p>
+                    ))}
                 </div>
               </section>
             );
@@ -611,9 +615,13 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
             <div className="truncate text-sm font-semibold text-slate-900">
               {draft.assets.length === 0 ? 'No assets yet' : `${draft.assets.length} asset${draft.assets.length === 1 ? '' : 's'}`} · {draft.teamIds.map(teamName).join(' ↔ ')}
             </div>
-            {teamsOver.length > 0 ? (
+            {teamsOver.some((t) => t.isViewer) ? (
               <div className="flex items-center gap-1 text-xs font-medium text-amber-800">
-                <AlertTriangle size={12} aria-hidden="true" /> {teamsOver.map((t) => t.name).join(', ')} would be over a limit
+                <AlertTriangle size={12} aria-hidden="true" /> You&apos;d be over a limit: make room when you review
+              </div>
+            ) : teamsOver.length > 0 ? (
+              <div className="text-xs text-slate-600">
+                {teamsOver.map((t) => t.name).join(' and ')} would be over a limit. They&apos;ll choose their moves.
               </div>
             ) : (
               <div className="text-xs text-slate-500">Tap to see the trade and each roster after it</div>

@@ -4,12 +4,12 @@ import { authOptions } from '@/server/auth-options';
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import TradeActionButtons from '@/components/trades/TradeActionButtons';
-import { heldView } from '@/server/trades/held-view';
+import { heldView, movesDue } from '@/server/trades/held-view';
 import RecentTrades from '@/components/trades/RecentTrades';
 import PageContainer from '@/components/layout/PageContainer';
 import PageHeader from '@/components/layout/PageHeader';
 import { expireTradesAfterResponse } from '@/server/trades/expire-after';
-import { expiryText } from '@/server/trades/expiry';
+import { etMoment, expiryText } from '@/server/trades/expiry';
 
 export default async function TradesDashboard() {
   expireTradesAfterResponse();
@@ -78,7 +78,8 @@ export default async function TradesDashboard() {
   const heldProps = (trade: (typeof pendingTrades)[number]) => {
     const names = Object.fromEntries(trade.assets.flatMap((a) => [[a.fromTeamId, a.fromTeam.name], [a.toTeamId, a.toTeam.name]]));
     const hold = heldView('PENDING', trade.approvals, names, myTeamId);
-    return { held: hold.held, waitingOn: hold.waitingOn, ownStuck: hold.ownStuck };
+    const due = hold.ownStuck ? movesDue(trade.expiresAt, settings?.tradeDeadline ?? null) : null;
+    return { held: hold.held, waitingOn: hold.waitingOn, ownStuck: hold.ownStuck, movesBy: due && etMoment(due) };
   };
 
   return (
@@ -146,7 +147,7 @@ export default async function TradesDashboard() {
                   </div>
                   <div className="text-xs sm:text-sm text-slate-400 font-medium">
                     Proposed {new Date(trade.createdAt).toLocaleDateString()}
-                    {trade.expiresAt && <span className="text-red-500 ml-1 block sm:inline-block mt-1 sm:mt-0">· {expiryText(trade.expiresAt, now)}</span>}
+                    {trade.expiresAt && <span className="text-red-500 sm:ml-1 block sm:inline-block mt-1 sm:mt-0"><span className="hidden sm:inline">· </span>{expiryText(trade.expiresAt, now)}</span>}
                   </div>
                 </div>
                 

@@ -32,7 +32,7 @@ export default function DealPanel({ teams, compact = false, onRemoveTeam, onRemo
             <div className="flex items-center gap-1">
               {onBrowse && (
                 <button type="button" onClick={() => onBrowse(team.id)} className="rounded-lg px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50">
-                  See roster
+                  Show roster
                 </button>
               )}
               {!team.isViewer && (

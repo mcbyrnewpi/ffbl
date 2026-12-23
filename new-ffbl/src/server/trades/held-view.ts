@@ -27,3 +27,16 @@ export function heldView(status: string, approvals: ApprovalView[], teamNames: R
     lapsedBy: status === 'EXPIRED' ? blocked : [],
   };
 }
+
+/** The short status line for a held trade: "Approved · waiting on your roster moves". */
+export function heldLine(view: Pick<HeldView, 'waitingOn' | 'ownStuck'>): string {
+  if (view.ownStuck) return 'Approved · waiting on your roster moves';
+  if (view.waitingOn.length === 0) return 'Approved · waiting on roster moves';
+  return `Approved · waiting on roster moves from ${view.waitingOn.join(' and ')}`;
+}
+
+/** When a held team's moves are due: the offer's expiry, or the trade deadline if sooner. */
+export function movesDue(expiresAt: Date | null, deadline: Date | null): Date | null {
+  if (expiresAt && deadline) return deadline < expiresAt ? deadline : expiresAt;
+  return expiresAt ?? deadline;
+}

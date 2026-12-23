@@ -9,9 +9,9 @@ import TradeActionButtons from '@/components/trades/TradeActionButtons';
 import AcceptMovesSection from '@/components/trades/AcceptMovesSection';
 import TradeMediaSection from '@/components/trades/TradeMediaSection';
 import { expireTradesAfterResponse } from '@/server/trades/expire-after';
-import { displayStatus, expiryText } from '@/server/trades/expiry';
+import { displayStatus, etMoment, expiryText } from '@/server/trades/expiry';
 import { stuckTeams } from '@/server/trades/engine';
-import { heldView } from '@/server/trades/held-view';
+import { heldLine, heldView, movesDue } from '@/server/trades/held-view';
 import { loadAcceptMoves } from '@/server/trades/accept-moves';
 import { canSeeTradeNote, loadTradeNote } from '@/server/trades/note';
 
@@ -69,6 +69,8 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
 
   // Every team approved but it's waiting on a team's moves: the stuck team sees why, live.
   const hold = heldView(status, trade.approvals, teamDictionary, myTeamId);
+  const settings = await prisma.leagueSettings.findUnique({ where: { id: 1 } });
+  const movesBy = hold.ownStuck ? movesDue(trade.expiresAt, settings?.tradeDeadline ?? null) : null;
   const ownProblem = hold.ownStuck
     ? ((await stuckTeams(prisma, trade, now)).find((t) => t.teamId === myTeamId)?.problem ?? null)
     : null;
@@ -95,7 +97,6 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
     </div>
   );
 
-  const settings = await prisma.leagueSettings.findUnique({ where: { id: 1 } });
   // The viewer's team still has to approve, or the held trade waits on its moves.
   const acceptMoves = await loadAcceptMoves(viewer, trade.id, now);
   const actBlocked = !viewer?.isPrimaryManager
@@ -125,12 +126,15 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
       </p>
     )) ||
     (hold.held && (
-      <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-slate-800">
-        <strong>On hold:</strong> every team has approved
-        {hold.ownStuck
-          ? `, but your moves need to change. ${ownProblem ?? 'Your roster fits now: confirm your moves below to complete the trade.'} Update them below before it expires.`
-          : `. Waiting on ${hold.waitingOn.join(' and ') || 'a team'} to adjust ${hold.waitingOn.length > 1 ? 'their rosters' : 'its roster'} before it expires.`}
-      </p>
+      <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-slate-800">
+        <p className="font-semibold">{heldLine(hold)}</p>
+        {hold.ownStuck && (
+          <p className="mt-1">
+            {/* What's wrong is in Your moves just below; here, only what to do and by when. */}
+            {ownProblem ? 'Update' : 'Your roster fits now. Save'} your moves below{movesBy ? ` by ${etMoment(movesBy)}` : ''}.
+          </p>
+        )}
+      </div>
     )) ||
     (hold.lapsedBy.length > 0 && (
       <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700">

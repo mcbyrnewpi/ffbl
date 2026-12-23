@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { AlertTriangle } from 'lucide-react';
+import { heldLine } from '@/server/trades/held-view';
 
 interface Props {
   tradeId: string;
@@ -22,6 +23,8 @@ interface Props {
   held?: boolean;
   waitingOn?: string[];
   ownStuck?: boolean;
+  /** When the stuck team's moves are due, in league time (etMoment). */
+  movesBy?: string | null;
   /** This is the trade page: it explains a hold above the trade and has the Your moves section. */
   onTradePage?: boolean;
 }
@@ -37,6 +40,7 @@ export default function TradeActionButtons({
   held = false,
   waitingOn = [],
   ownStuck = false,
+  movesBy = null,
   onTradePage = false,
 }: Props) {
   const router = useRouter();
@@ -87,24 +91,22 @@ export default function TradeActionButtons({
   if (held) {
     if (onTradePage) return null; // the notice above the trade and the Your moves section cover it
     if (!ownStuck) {
-      const whose = waitingOn.length > 1 ? 'their rosters' : 'its roster';
       return (
         <span role="status" className="text-sm font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg">
-          Approved by every team. Waiting on {waitingOn.join(' and ') || 'a team'} to adjust {whose}.
+          {heldLine({ waitingOn, ownStuck })}
         </span>
       );
     }
     return (
       <div className="flex flex-col items-stretch sm:items-end gap-2 max-w-md">
-        <p role="status" className="flex items-start gap-1.5 text-sm text-slate-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-lg">
+        <p role="status" className="flex items-start gap-1.5 text-sm font-bold text-slate-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-lg">
           <AlertTriangle size={16} aria-hidden="true" className="shrink-0 mt-0.5 text-amber-600" />
-          <span>
-            <strong>Every team has approved, but your moves need to change.</strong>
-          </span>
+          <span>{heldLine({ waitingOn, ownStuck })}</span>
         </p>
         <Link href={movesLink} className="px-6 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-bold rounded-lg transition-colors text-center">
           Update your moves
         </Link>
+        {movesBy && <span className="text-xs text-slate-600 text-center sm:text-right">by {movesBy}</span>}
       </div>
     );
   }
@@ -135,7 +137,7 @@ export default function TradeActionButtons({
     <>
       {!onTradePage && (
         <Link href={movesLink} className="px-6 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-bold rounded-lg transition-colors flex items-center justify-center">
-          Review and approve
+          Review offer
         </Link>
       )}
 
