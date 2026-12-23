@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import type { Role } from '@prisma/client';
 import { authOptions } from '@/server/auth-options';
 import { forbidden, unauthorized } from '@/server/http';
+import { isCommish } from './roles';
 
 export type Viewer = {
   id: string;
@@ -11,10 +12,7 @@ export type Viewer = {
   isPrimaryManager: boolean;
 };
 
-const COMMISH_ROLES: readonly Role[] = ['ADMIN', 'COMMISH'];
-
-export const isCommish = (viewer: Viewer | null): boolean =>
-  viewer !== null && COMMISH_ROLES.includes(viewer.role);
+export { isCommish } from './roles';
 
 /**
  * The signed-in user, read fresh from the database (via the session callback), or

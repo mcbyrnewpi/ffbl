@@ -4,7 +4,20 @@ import { makeLeagueSettings, makeManager, makePlayer, makeProspect, makeTeam } f
 import { declineTrade, proposeTrade, type Actor } from '@/server/trades/engine';
 import { levelOptions } from '@/server/roster/eligibility';
 import { eligibilityFactsFromPlayer } from '@/server/roster/stats';
+import { unauthorized } from '@/server/http';
 import { PATCH } from './route';
+
+// Who is signed in: Team A's manager unless a test says otherwise (null: signed out).
+type TestViewer = { id: string; role: 'OWNER' | 'COMMISH'; teamId: string | null; isPrimaryManager: boolean };
+const session = vi.hoisted(() => ({ viewer: null as TestViewer | null }));
+vi.mock('@/server/auth', () => ({
+  requireSession: async () => {
+    if (!session.viewer) throw unauthorized();
+    return session.viewer;
+  },
+}));
+const signInAs = (teamId: string | null, role: TestViewer['role'] = 'OWNER', isPrimaryManager = true) =>
+  (session.viewer = { id: 'u-' + (teamId ?? role), role, teamId, isPrimaryManager });
 
 let A: Actor, B: Actor, promised: string, moving: string;
 
@@ -18,6 +31,7 @@ beforeEach(async () => {
   B = await actor('Bullet Club');
   promised = (await makeProspect({ teamId: A.teamId, lastName: 'Promised' })).id;
   moving = (await makePlayer({ teamId: A.teamId, lastName: 'Moving' })).id;
+  signInAs(A.teamId);
 });
 
 afterEach(() => {
@@ -188,5 +202,70 @@ describe('a roster move and a trade at the same moment', () => {
       }
       expect(drop.status).toBe('fulfilled');
     }
+  });
+});
+
+describe('PATCH /api/players/[playerId]: who may change a player (S3)', () => {
+  const unchanged = async (id: string) => {
+    const before = await prisma.player.findUniqueOrThrow({ where: { id } });
+    return async () => {
+      expect(await prisma.player.findUniqueOrThrow({ where: { id } })).toEqual(before);
+      expect(await prisma.transaction.count()).toBe(0);
+    };
+  };
+
+  it('refuses a signed-out request and changes nothing', async () => {
+    session.viewer = null;
+    const check = await unchanged(moving);
+    expect((await patch(moving, { teamId: null })).status).toBe(401);
+    await check();
+  });
+
+  it("refuses another team's manager: no drops, moves or claims of a rival's player", async () => {
+    signInAs(B.teamId);
+    const check = await unchanged(moving);
+    for (const change of [{ teamId: null }, { level: 'AAA' }, { teamId: B.teamId }]) {
+      const res = await patch(moving, change);
+      expect(res.status).toBe(403);
+      expect(res.body.message).toMatch(/your own team's players/);
+    }
+    await check();
+  });
+
+  it('refuses sending your own player to another team, which takes a trade', async () => {
+    const check = await unchanged(moving);
+    const res = await patch(moving, { teamId: B.teamId });
+    expect(res.status).toBe(403);
+    expect(res.body.message).toMatch(/takes a trade/);
+    await check();
+  });
+
+  it("lets a co-manager drop his team's player", async () => {
+    signInAs(A.teamId, 'OWNER', false);
+    expect((await patch(moving, { teamId: null })).status).toBe(200);
+    expect((await prisma.player.findUniqueOrThrow({ where: { id: moving } })).teamId).toBeNull();
+  });
+
+  it('lets a manager claim a free agent onto his own team, not someone else\'s', async () => {
+    const fa = (await makePlayer({ teamId: null, lastName: 'Free' })).id;
+    const check = await unchanged(fa);
+    expect((await patch(fa, { teamId: B.teamId, level: 'MLB', status: 'ACTIVE' })).status).toBe(403);
+    await check();
+
+    expect((await patch(fa, { teamId: A.teamId, level: 'MLB', status: 'ACTIVE' })).status).toBe(200);
+    expect((await prisma.player.findUniqueOrThrow({ where: { id: fa } })).teamId).toBe(A.teamId);
+  });
+
+  it("refuses linking another team's player", async () => {
+    const theirs = (await makePlayer({ teamId: B.teamId, lastName: 'Unlinked', mlbId: null })).id;
+    const fetchMock = mlbReturns([veteran]);
+    const res = await patch(theirs, { mlbId: 123 });
+    expect(res.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('lets the commissioner act on any team', async () => {
+    signInAs(null, 'COMMISH', false);
+    expect((await patch(moving, { teamId: null })).status).toBe(200);
   });
 });

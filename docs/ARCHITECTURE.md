@@ -108,11 +108,13 @@ Other modelling choices worth knowing:
 
 ### Roster rules ("the Bouncer")
 
-The rules live in `src/lib/roster-rules.ts`. Every player move goes through `PATCH /api/players/[playerId]`, which runs these checks in order:
+The rules live in `src/lib/roster-rules.ts`. Every player move goes through `PATCH /api/players/[playerId]`, which runs these checks in order. First, who may make it (`server/roster/permissions.ts`): any manager of a team, co-managers included, moves his own team's players and claims free agents onto his own team; links an MLB profile only for his own players and free agents; sending a player to another team takes a trade; the commissioner may do anything.
 
 ```mermaid
 flowchart TD
-    A["Move requested"] --> B{"Locked on the 60-day IL?"}
+    A["Move requested"] --> P{"Signed in, and may<br/>change this player?"}
+    P -->|no| PX["401 or 403, with the reason"]
+    P -->|yes| B{"Locked on the 60-day IL?"}
     B -->|"yes, not a drop"| BX["Blocked until the unlock date"]
     B -->|"no, or dropping"| D{"Moving to AAA/AA/A?"}
     D -->|no| G

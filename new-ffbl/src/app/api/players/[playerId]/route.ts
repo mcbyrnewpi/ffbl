@@ -3,7 +3,9 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { TransType } from '@prisma/client'; 
 import { checkMinorLeagueEligibility } from '@/lib/roster-rules';
-import { badRequest, conflict, HttpError } from '@/server/http';
+import { badRequest, conflict, forbidden, HttpError } from '@/server/http';
+import { requireSession } from '@/server/auth';
+import { playerChangeRefusal } from '@/server/roster/permissions';
 import { fetchMlbProfile } from '@/server/mlb/profile';
 import { classifyMove } from '@/server/roster/moves';
 import { assertNotCommitted } from '@/server/trades/commitments';
@@ -14,6 +16,8 @@ export async function PATCH(
   { params }: { params: Promise<{ playerId: string }> }
 ) {
   try {
+    // Signed in, and allowed this change (PLAN S3): checked before anything else is read.
+    const viewer = await requireSession();
     const { playerId } = await params;
     const body = await request.json();
 
@@ -29,6 +33,8 @@ export async function PATCH(
     const newLevel = body.level !== undefined ? body.level : currentPlayer.level;
     const newStatus = body.status !== undefined ? body.status : currentPlayer.status;
     const newMlbId = body.mlbId !== undefined ? body.mlbId : currentPlayer.mlbId;
+    const refusal = playerChangeRefusal(viewer, currentPlayer, { teamId: newTeamId, level: newLevel, status: newStatus, mlbId: newMlbId });
+    if (refusal) throw forbidden(refusal);
     // Linking stores the full profile fetched from MLB, never the browser's copy: the rules
     // read career stats from it, and a search result has none.
     const isLinking = newMlbId !== null && newMlbId !== currentPlayer.mlbId;
