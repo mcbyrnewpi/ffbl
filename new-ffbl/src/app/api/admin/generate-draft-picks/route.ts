@@ -35,9 +35,12 @@ export async function POST(req: Request) {
     // 2. Fetch all teams
     const teams = await prisma.team.findMany({ select: { id: true } });
 
-    // 3. Prepare 5 rounds of picks
+    // 3. One pick per team per round. The unique rule on DraftPick makes re-running this
+    // add only what's missing (PLAN DB4).
+    const settings = await prisma.leagueSettings.findUnique({ where: { id: 1 }, select: { draftRounds: true } });
+    const rounds = Array.from({ length: settings?.draftRounds ?? 5 }, (_, i) => i + 1);
     const picksToCreate = teams.flatMap((team) => 
-      [1, 2, 3, 4, 5].map((round) => ({
+      rounds.map((round) => ({
         year: targetYear,
         round,
         originalOwnerId: team.id,

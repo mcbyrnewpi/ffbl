@@ -28,14 +28,12 @@ export const PATCH = route(async (req: Request) => {
 
   // The order is linear: the original owner's slot sets the pick number in every
   // round, whoever owns the pick now. With 16 teams, 3rd overall picks 3, 19, 35, ...
+  // Every round the year has picks for is numbered, however many there are (PLAN DB4).
   const totalTeams = orderedTeamIds.length;
-  const updates = orderedTeamIds.flatMap((originalOwnerId, i) =>
-    [1, 2, 3, 4, 5].map((round) =>
-      prisma.draftPick.updateMany({
-        where: { year, round, originalOwnerId },
-        data: { pickNumber: (round - 1) * totalTeams + (i + 1) },
-      })
-    )
+  const slot = new Map(orderedTeamIds.map((id, i) => [id, i + 1]));
+  const picks = await prisma.draftPick.findMany({ where: { year }, select: { id: true, round: true, originalOwnerId: true } });
+  const updates = picks.map((pick) =>
+    prisma.draftPick.update({ where: { id: pick.id }, data: { pickNumber: (pick.round - 1) * totalTeams + slot.get(pick.originalOwnerId)! } }),
   );
 
   await prisma.$transaction(updates);

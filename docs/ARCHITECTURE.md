@@ -203,13 +203,19 @@ Every modern roster change is one `Transaction` row, written through `logTransac
 - **when:** `createdAt`, or `effectiveAt` when the move counts from an earlier date (a backdated 60-day IL stint). Read `effectiveAt ?? createdAt`;
 - **links:** `tradeId` for a trade's entries and its teams' corresponding moves, and `teamId`, the team whose history it belongs to.
 
-Writers: `movePlayer` (roster moves and MLB links), the trade engine (traded assets, corresponding moves, placements), the commissioner's player sync (retirements), and the draft (`make-pick`, not yet moved onto `logTransaction`). Rows written before these columns existed have them all null.
+Writers: `movePlayer` (roster moves and MLB links), the trade engine (traded assets, corresponding moves, placements), the commissioner's player sync (retirements), and the draft service (picks). Rows written before these columns existed have them all null.
 
 ### Draft
 
 - The draft year is derived, not set: it is `currentSeason + 1`.
-- There are 5 rounds. After the lottery the commissioner drags the team order, and `pickNumber = (round − 1) × teams + slot`, keyed on each pick's original owner. Picks can be traded like players.
-- `POST /api/draft/make-pick` assigns the player, fills the slot and logs a `DRAFT` transaction. The commissioner can undo a pick.
+- The number of rounds is `LeagueSettings.draftRounds` (default 5), used when picks are generated. Each team has one pick per round per draft, enforced by a unique rule on `DraftPick` (year, round, original owner), so generating picks again only adds what's missing. After the lottery the commissioner drags the team order, and `pickNumber = (round − 1) × teams + slot`, keyed on each pick's original owner. Picks can be traded like players.
+- **Making a pick** (`server/draft/service.ts`, `POST /api/draft/make-pick`). It runs inside the trade lock, so a pick and a trade involving it are handled in turn, and a pick traded while it's on the clock belongs to its new team by the time it's used. Rules:
+  - a team's managers, co-managers included, use their own pick, only when the draft is open and the pick is on the clock: the earliest unused pick by `pickNumber` (`server/draft/clock.ts`). There is no clock until every pick has a number;
+  - the commissioner can make any pick, for any team, in any order, open or paused;
+  - the player must be a free agent and not retired. He joins active with no level, to be placed after the draft;
+  - using a pick cancels pending offers that include it (`ASSET_UNAVAILABLE`). A trade every team has approved isn't backed out of, so its pick waits until the trade completes or expires, unless the commissioner makes the pick;
+  - it logs a `DRAFT` entry crediting the manager who picked.
+- **Undoing a pick** (`POST /api/draft/undo-pick`, commissioner only) returns the player to the pool, clears the pick and erases its `DRAFT` entry.
 - The draft room polls the board every 15s while the draft is open and every 60s while paused.
 - Draft history lives on `DraftPick`; there is no `DRAFTED` player status.
 
@@ -296,7 +302,7 @@ new-ffbl/src/server/
   roster/        rules, limits, transaction-type inference (pure) + movePlayer service
   transactions/  logTransaction: the one writer of the Transaction log
   trades/        schemas, escrow and lock logic (pure), propose/approve/decline engine, AI TradeContext
-  draft/         pick-order math, pick service
+  draft/         the pick clock (pure) + makePick/undoPick service
   ai/            model config, run log, trade verdict and personas
   legacy/        legacy → modern mapping
 ```

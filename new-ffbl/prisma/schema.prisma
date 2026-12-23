@@ -524,6 +524,9 @@ model DraftPick {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
+
+  // One pick per team per round per draft (PLAN DB4), so generating picks twice adds nothing.
+  @@unique([year, round, originalOwnerId])
 }
 
 model Trade {
@@ -760,6 +763,7 @@ model LeagueSettings {
   
   currentSeason       Int       @default(2026) 
   isDraftOpen         Boolean   @default(false) 
+  draftRounds         Int       @default(5)
   tradeDeadline       DateTime? 
 
   // Active Roster Limits

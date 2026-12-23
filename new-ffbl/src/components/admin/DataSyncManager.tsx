@@ -45,7 +45,7 @@ export default function DataSyncManager() {
   };
 
   const handleGeneratePicks = async () => {
-    if (!confirm(`Generate 5 rounds of draft picks for all teams for the ${targetYear} season?`)) return;
+    if (!confirm(`Generate draft picks for all teams for the ${targetYear} season?`)) return;
     
     setIsGenerating(true);
     try {

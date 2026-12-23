@@ -130,7 +130,8 @@ export default function DraftRoomPage() {
   const activePick = picks.find((p) => !p.player);
   const isDraftComplete = picks.length > 0 && !activePick;
   
-  const rounds = [1, 2, 3, 4, 5].map(round => ({
+  // However many rounds this draft has (LeagueSettings.draftRounds when the picks were made).
+  const rounds = [...new Set(picks.map((p) => p.round as number))].sort((a, b) => a - b).map(round => ({
     roundNumber: round,
     picks: picks.filter(p => p.round === round)
   }));

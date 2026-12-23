@@ -85,6 +85,19 @@ export default function LeagueSettingsManager() {
               <strong>Heads up:</strong> Changing this dropdown instantly rolls the league over to the selected year once saved.
             </div>
           </div>
+          <div className="mt-4 pt-4 border-t border-slate-100 max-w-xs">
+            <label htmlFor="draftRounds" className="block text-xs font-bold text-slate-600 mb-1.5">Draft rounds</label>
+            <input
+              id="draftRounds"
+              type="number"
+              min={1}
+              max={20}
+              value={settings?.draftRounds ?? 5}
+              onChange={(e) => setSettings({ ...settings, draftRounds: parseInt(e.target.value) })}
+              className="w-24 h-11 px-3 border border-slate-200 rounded-lg text-slate-900 font-bold bg-white focus:ring-2 focus:ring-blue-500 outline-none shadow-sm"
+            />
+            <p className="text-xs text-slate-500 mt-1.5">Used when draft picks are generated. Generating again adds any missing rounds; it never removes picks.</p>
+          </div>
         </div>
       </div>
 

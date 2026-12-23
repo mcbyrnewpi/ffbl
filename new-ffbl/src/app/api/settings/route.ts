@@ -60,6 +60,11 @@ export async function PATCH(request: Request) {
     if (body.enforceRosterLimits !== undefined) updateData.enforceRosterLimits = Boolean(body.enforceRosterLimits);
     if (body.isDraftOpen !== undefined) updateData.isDraftOpen = Boolean(body.isDraftOpen);
     if (body.currentSeason !== undefined) updateData.currentSeason = parseInt(body.currentSeason);
+    if (body.draftRounds !== undefined) {
+      const rounds = parseInt(body.draftRounds);
+      if (!(rounds >= 1 && rounds <= 20)) return NextResponse.json({ error: "Draft rounds must be between 1 and 20." }, { status: 400 });
+      updateData.draftRounds = rounds;
+    }
 
     // Roster Limits
     if (body.mlbLimit !== undefined) updateData.mlbLimit = parseInt(body.mlbLimit);
