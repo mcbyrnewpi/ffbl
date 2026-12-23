@@ -51,6 +51,11 @@ describe('pickAction', () => {
     expect(pickAction({ ...pick, isTradeLocked: true }, { ...open, viewerTeamId: 'bullets' })).toBe('locked');
   });
 
+  it('offers nothing on a forfeited pick, even to the team that lost it', () => {
+    expect(pickAction({ ...pick, forfeitedAt: new Date() }, open)).toBe('none');
+    expect(pickAction({ ...pick, forfeitedAt: new Date(), isTradeLocked: true }, { ...open, viewerTeamId: 'bullets' })).toBe('none');
+  });
+
   it('shows nothing on a used pick', () => {
     expect(pickAction({ ...pick, playerId: 'p1' }, open)).toBe('none');
   });

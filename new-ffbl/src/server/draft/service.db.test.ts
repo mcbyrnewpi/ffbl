@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { makeLeagueSettings, makeManager, makePick, makePlayer, makeTeam, makeUser } from '@/server/test/factories';
 import { HttpError } from '@/server/http';
 import { proposeTrade, approveTrade, type Actor } from '@/server/trades/engine';
-import { makePick as draft, undoPick } from './service';
+import { forfeitPick, makePick as draft, restorePick, undoPick } from './service';
 
 let A: Actor, B: Actor;
 let commish: { id: string; role: Role; teamId: null; isPrimaryManager: boolean };
@@ -165,6 +165,63 @@ describe('undoPick', () => {
 
   it('refuses a pick not yet made', async () => {
     expect(await refusal(undoPick(commish, { draftPickId: first }))).toEqual({ status: 400, message: 'No player has been drafted with this pick.' });
+  });
+});
+
+describe('forfeiting a pick (docked as a punishment)', () => {
+  const reason = 'Late roster submission, 2026';
+
+  it('lets only the commissioner dock a pick, keeps it on the board and logs it', async () => {
+    expect(await refusal(forfeitPick(viewer(A), { draftPickId: first, reason }))).toMatchObject({ status: 403 });
+    await forfeitPick(commish, { draftPickId: first, reason });
+
+    expect(await prisma.draftPick.findUniqueOrThrow({ where: { id: first } })).toMatchObject({ forfeitReason: reason, playerId: null, currentOwnerId: A.teamId });
+    expect(await prisma.transaction.findFirstOrThrow({ where: { draftPickId: first } })).toMatchObject({
+      type: 'FORFEIT_PICK',
+      teamId: A.teamId,
+      actorUserId: commish.id,
+      details: `Bridge Four's 2027 1st forfeited: ${reason}`,
+    });
+  });
+
+  it('moves the clock past it', async () => {
+    await forfeitPick(commish, { draftPickId: first, reason });
+    await draft(viewer(B), { draftPickId: second, playerId: await freeAgent() });
+    expect(await refusal(draft(commish, { draftPickId: first, playerId: await freeAgent() }))).toEqual({
+      status: 409,
+      message: 'This pick was forfeited. The commissioner can restore it first.',
+    });
+  });
+
+  it('cancels offers that include it, and it can no longer be traded', async () => {
+    const offer = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [{ fromTeamId: A.teamId, toTeamId: B.teamId, draftPickId: first }] });
+    await forfeitPick(commish, { draftPickId: first, reason });
+
+    expect(await prisma.trade.findUniqueOrThrow({ where: { id: offer.id } })).toMatchObject({ status: 'CANCELLED', cancelReason: 'ASSET_UNAVAILABLE' });
+    expect((await prisma.draftPick.findUniqueOrThrow({ where: { id: first } })).isTradeLocked).toBe(false);
+    expect(await refusal(proposeTrade(A, { initiatingTeamId: A.teamId, assets: [{ fromTeamId: A.teamId, toTeamId: B.teamId, draftPickId: first }] }))).toEqual({
+      status: 409,
+      message: "Bridge Four's 2027 1st was forfeited.",
+    });
+  });
+
+  it('refuses a used pick or one already forfeited, and needs a reason', async () => {
+    await forfeitPick(commish, { draftPickId: first, reason });
+    expect(await refusal(forfeitPick(commish, { draftPickId: first, reason }))).toEqual({ status: 409, message: 'This pick is already forfeited.' });
+    await draft(viewer(B), { draftPickId: second, playerId: await freeAgent() });
+    expect(await refusal(forfeitPick(commish, { draftPickId: second, reason }))).toEqual({ status: 409, message: 'This pick has already been used.' });
+    expect(await refusal(forfeitPick(commish, { draftPickId: third, reason: '  ' }))).toEqual({ status: 400, message: 'Give a reason for docking the pick.' });
+  });
+
+  it('restores it, back on the clock if its turn has come, and logs that', async () => {
+    await forfeitPick(commish, { draftPickId: first, reason });
+    expect(await refusal(restorePick(viewer(A), { draftPickId: first }))).toMatchObject({ status: 403 });
+    await restorePick(commish, { draftPickId: first });
+
+    expect(await prisma.draftPick.findUniqueOrThrow({ where: { id: first } })).toMatchObject({ forfeitedAt: null, forfeitReason: null });
+    expect(await prisma.transaction.findFirstOrThrow({ where: { draftPickId: first, type: 'RESTORE_PICK' } })).toMatchObject({ actorUserId: commish.id });
+    await draft(viewer(A), { draftPickId: first, playerId: await freeAgent() });
+    expect(await refusal(restorePick(commish, { draftPickId: third }))).toEqual({ status: 409, message: 'This pick is not forfeited.' });
   });
 });
 

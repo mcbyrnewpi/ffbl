@@ -517,6 +517,11 @@ model DraftPick {
 
   pickTime DateTime?
 
+  // Docked by the commissioner as a punishment (owner, 2026-12-23). A forfeited pick stays on
+  // the board with its reason; the clock skips it and it can't be traded or used.
+  forfeitedAt   DateTime?
+  forfeitReason String?
+
   season      Season       @relation(fields: [year], references: [year])
   tradeAssets TradeAsset[]
 
@@ -716,6 +721,8 @@ enum TransType {
   ACTIVATE_FROM_NA
   RETIRE
   UNRETIRE
+  FORFEIT_PICK
+  RESTORE_PICK
   // A player linked to his MLB profile (server/mlb/link-check.ts checks it first).
   LINK_MLB
 }

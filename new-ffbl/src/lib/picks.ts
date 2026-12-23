@@ -37,10 +37,10 @@ export function pickTradeName(pick: { year: number; round: number }, originalTea
 export type PickAction = 'trade' | 'closed' | 'locked' | 'none';
 
 export function pickAction(
-  pick: { currentOwnerId: string; playerId: string | null; isTradeLocked: boolean },
+  pick: { currentOwnerId: string; playerId: string | null; isTradeLocked: boolean; forfeitedAt?: Date | string | null },
   viewer: { viewerTeamId: string | null; deadlinePassed: boolean },
 ): PickAction {
-  if (pick.playerId || !viewer.viewerTeamId) return 'none';
+  if (pick.playerId || pick.forfeitedAt || !viewer.viewerTeamId) return 'none';
   if (pick.isTradeLocked) return 'locked';
   if (pick.currentOwnerId === viewer.viewerTeamId) return 'none';
   return viewer.deadlinePassed ? 'closed' : 'trade';

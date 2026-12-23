@@ -1,8 +1,9 @@
 // A team's draft picks, each with what the viewer can do with it (see pickAction).
 import Link from 'next/link';
-import { ArrowRightLeft, CalendarOff } from 'lucide-react';
+import { ArrowRightLeft, Ban, CalendarOff } from 'lucide-react';
 import TradeProposedBadge from '@/components/trades/TradeProposedBadge';
-import { pickAction, pickLabel } from '@/lib/picks';
+import { pickAction, pickLabel, pickName } from '@/lib/picks';
+import ForfeitPickControl from './ForfeitPickControl';
 
 type PickRow = {
   id: string;
@@ -14,15 +15,34 @@ type PickRow = {
   originalOwner: { name: string } | null;
   isTradeLocked: boolean;
   pendingTradeId: string | null;
+  forfeitedAt: Date | null;
+  forfeitReason: string | null;
 };
 
 interface Props {
   picks: PickRow[];
   viewerTeamId: string | null;
   deadlinePassed: boolean;
+  /** The commissioner gets Dock / Restore on every unused pick. */
+  isCommish?: boolean;
 }
 
-function PickActionCell({ pick, viewerTeamId, deadlinePassed }: { pick: PickRow } & Omit<Props, 'picks'>) {
+/**
+ * The row's trade action, plus Dock / Restore for the commissioner. The commissioner also
+ * manages a team, so the control sits beside his trade action, never in place of it.
+ */
+function PickActionCell({ pick, isCommish, ...viewer }: { pick: PickRow } & Omit<Props, 'picks'>) {
+  const trade = <TradeAction pick={pick} {...viewer} />;
+  if (!isCommish || pick.playerId) return trade;
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {trade}
+      <ForfeitPickControl pickId={pick.id} pickName={pickName(pick)} forfeited={Boolean(pick.forfeitedAt)} />
+    </div>
+  );
+}
+
+function TradeAction({ pick, viewerTeamId, deadlinePassed }: { pick: PickRow; viewerTeamId: string | null; deadlinePassed: boolean }) {
   switch (pickAction(pick, { viewerTeamId, deadlinePassed })) {
     case 'locked':
       return <TradeProposedBadge tradeId={pick.pendingTradeId} className="py-1.5 text-xs rounded-lg ml-auto w-fit" />;
@@ -49,7 +69,7 @@ function PickActionCell({ pick, viewerTeamId, deadlinePassed }: { pick: PickRow 
   }
 }
 
-export default function DraftPicksTable({ picks, viewerTeamId, deadlinePassed }: Props) {
+export default function DraftPicksTable({ picks, viewerTeamId, deadlinePassed, isCommish = false }: Props) {
   return (
     <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
 
@@ -73,9 +93,15 @@ export default function DraftPicksTable({ picks, viewerTeamId, deadlinePassed }:
               <tr key={pick.id} className="hover:bg-slate-50 transition-colors">
                 <td className="px-4 md:px-6 py-3 md:py-4 font-black text-slate-900">
                   {pickLabel(pick, pick.originalOwner?.name)}
+                  {pick.forfeitedAt && (
+                    <p className="mt-1 flex items-start gap-1.5 text-xs font-semibold text-slate-600">
+                      <Ban size={14} className="mt-px shrink-0" aria-hidden="true" />
+                      <span>Forfeited{pick.forfeitReason ? `: ${pick.forfeitReason}` : ''}</span>
+                    </p>
+                  )}
                 </td>
                 <td className="px-4 md:px-6 py-3 md:py-4 text-right">
-                  <PickActionCell pick={pick} viewerTeamId={viewerTeamId} deadlinePassed={deadlinePassed} />
+                  <PickActionCell pick={pick} viewerTeamId={viewerTeamId} deadlinePassed={deadlinePassed} isCommish={isCommish} />
                 </td>
               </tr>
             ))}

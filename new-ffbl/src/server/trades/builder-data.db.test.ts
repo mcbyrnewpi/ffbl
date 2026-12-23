@@ -65,6 +65,7 @@ describe('loadBuilderData', () => {
   it('lists unused picks with their teams', async () => {
     const pick = await makePick(A.teamId, { year: 2027, round: 2, currentOwnerId: B.teamId });
     const used = await makePick(A.teamId, { playerId: (await makePlayer()).id });
+    await makePick(A.teamId, { round: 3, forfeitedAt: new Date(), forfeitReason: 'Docked' });
     const data = await loadBuilderData(viewer(A));
     expect(data.picks).toEqual([expect.objectContaining({ id: pick.id, year: 2027, round: 2, originalTeamId: A.teamId, currentTeamId: B.teamId, isTradeLocked: false })]);
     expect(data.picks.some((k) => k.id === used.id)).toBe(false);

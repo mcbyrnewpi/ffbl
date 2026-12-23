@@ -3,7 +3,7 @@
 
 import { useState, useEffect } from "react";
 import { useSession } from "next-auth/react";
-import { Loader2, Gavel, Clock, PauseCircle, CheckCircle2, ArrowRightLeft, UserPlus, PlayCircle, RotateCcw, X } from "lucide-react";
+import { Ban, Loader2, Gavel, Clock, PauseCircle, CheckCircle2, ArrowRightLeft, UserPlus, PlayCircle, RotateCcw, X } from "lucide-react";
 import PageContainer from "@/components/layout/PageContainer";
 import PageHeader from "@/components/layout/PageHeader";
 import Image from "next/image";
@@ -127,7 +127,8 @@ export default function DraftRoomPage() {
     );
   }
 
-  const activePick = picks.find((p) => !p.player);
+  // The clock skips forfeited picks (server/draft/clock.ts); they stay on the board.
+  const activePick = picks.find((p) => !p.player && !p.forfeitedAt);
   const isDraftComplete = picks.length > 0 && !activePick;
   
   // However many rounds this draft has (LeagueSettings.draftRounds when the picks were made).
@@ -266,7 +267,9 @@ export default function DraftRoomPage() {
                           ? 'bg-blue-50 border-blue-300 shadow-sm' 
                           : pick.player 
                             ? 'bg-white border-slate-200 shadow-sm' 
-                            : 'bg-slate-50/50 border-slate-200 border-dashed'
+                            : pick.forfeitedAt
+                              ? 'bg-slate-100 border-slate-300'
+                              : 'bg-slate-50/50 border-slate-200 border-dashed'
                       }`}
                     >
                       <div className="flex justify-between items-start mb-2">
@@ -308,6 +311,13 @@ export default function DraftRoomPage() {
                             </div>
                           </div>
                         </>
+                      ) : pick.forfeitedAt ? (
+                         <div className="py-1">
+                           <p className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                             <Ban size={14} aria-hidden="true" /> Forfeited
+                           </p>
+                           {pick.forfeitReason && <p className="mt-1 text-xs text-slate-600">{pick.forfeitReason}</p>}
+                         </div>
                       ) : activePick?.id === pick.id ? (
                          <div className="text-center py-2">
                            <span className="text-xs font-bold text-blue-600 animate-pulse">On The Clock</span>

@@ -67,7 +67,7 @@ export async function loadBuilderData(viewer: Viewer | null, opts: { counterTrad
   const [teams, picks, settings, locks] = await Promise.all([
     prisma.team.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     prisma.draftPick.findMany({
-      where: { playerId: null }, // used picks can't be traded
+      where: { playerId: null, forfeitedAt: null }, // used and forfeited picks can't be traded
       select: { id: true, year: true, round: true, originalOwnerId: true, currentOwnerId: true },
       orderBy: [{ year: 'asc' }, { round: 'asc' }],
     }),

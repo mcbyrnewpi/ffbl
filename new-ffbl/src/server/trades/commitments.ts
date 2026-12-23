@@ -34,7 +34,7 @@ export async function assertOwned(tx: Tx, assets: AssetRef[]): Promise<void> {
   });
   const picks = await tx.draftPick.findMany({
     where: { id: { in: pickIds } },
-    select: { id: true, year: true, round: true, currentOwnerId: true, playerId: true, originalOwner: { select: { name: true } } },
+    select: { id: true, year: true, round: true, currentOwnerId: true, playerId: true, forfeitedAt: true, originalOwner: { select: { name: true } } },
   });
   const playerById = new Map(players.map((p) => [p.id, p]));
   const pickById = new Map(picks.map((k) => [k.id, k]));
@@ -50,6 +50,7 @@ export async function assertOwned(tx: Tx, assets: AssetRef[]): Promise<void> {
       if (!pick) throw badRequest('A draft pick in this trade does not exist.');
       if (pick.currentOwnerId !== asset.fromTeamId) throw conflict(`${pickTradeName(pick, pick.originalOwner.name)} is not owned by the team trading it away.`);
       if (pick.playerId) throw conflict(`${pickTradeName(pick, pick.originalOwner.name)} has already been used.`);
+      if (pick.forfeitedAt) throw conflict(`${pickTradeName(pick, pick.originalOwner.name)} was forfeited.`);
     }
   }
 }
