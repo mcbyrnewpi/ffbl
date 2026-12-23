@@ -9,7 +9,8 @@ import type { UIAsset } from './ui-asset';
 interface Props {
   tradeAssetsList: UIAsset[];
   involvedTeamIds: string[];
-  getTeamName: (id: string) => string;
+  /** Team names by id: a plain object, so a server page can pass it to this client component. */
+  teamNames: Record<string, string>;
 }
 
 // A vibrant palette for team color coding
@@ -27,9 +28,11 @@ const TEAM_COLORS = [
 
 /* ... existing imports ... */
 
-export default function TradeFlowDiagram({ tradeAssetsList, involvedTeamIds, getTeamName }: Props) {
+export default function TradeFlowDiagram({ tradeAssetsList, involvedTeamIds, teamNames }: Props) {
 
   const { nodes, edges } = useMemo(() => {
+    const getTeamName = (id: string) => teamNames[id] ?? 'Unknown team';
+
     const newNodes: Node[] = [];
     const newEdges: Edge[] = [];
 
@@ -207,7 +210,7 @@ export default function TradeFlowDiagram({ tradeAssetsList, involvedTeamIds, get
     });
 
     return { nodes: newNodes, edges: newEdges };
-  }, [tradeAssetsList, involvedTeamIds, getTeamName]);
+  }, [tradeAssetsList, involvedTeamIds, teamNames]);
 
   return (
     <div className="w-full h-[600px] bg-slate-50 rounded-xl border border-slate-200 overflow-hidden shadow-inner cursor-grab active:cursor-grabbing">

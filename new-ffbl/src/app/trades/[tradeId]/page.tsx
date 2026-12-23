@@ -3,7 +3,9 @@ import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { canViewTrade, getViewer, isCommish } from '@/server/auth';
-import TradeSummary from '@/components/trades/TradeSummary';
+import TradeSummary, { type SummaryTeam } from '@/components/trades/TradeSummary';
+import TradeFlowDiagram from '@/components/trades/TradeFlowDiagram';
+import { summaryRow } from '@/server/trades/summary-rows';
 import type { UIAsset } from '@/components/trades/ui-asset';
 import TradeActionButtons from '@/components/trades/TradeActionButtons';
 import AcceptMovesSection from '@/components/trades/AcceptMovesSection';
@@ -26,7 +28,7 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
     where: { id: tradeId },
     include: {
       assets: {
-        include: { fromTeam: true, toTeam: true, player: true, draftPick: true }
+        include: { fromTeam: true, toTeam: true, player: { include: { positions: { select: { abbrev: true } } } }, draftPick: true }
       },
       approvals: true,
       cancelledByTeam: { select: { name: true } }
@@ -47,6 +49,7 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
   const hasApproved = userApproval?.status === 'APPROVED';
   const pendingApprovalsCount = trade.approvals.filter(a => a.status === 'PENDING').length;
 
+  // For the diagram: who sends what to whom, nothing more (no stored MLB profiles).
   const uiAssets: UIAsset[] = trade.assets.map(asset => ({
     id: asset.id,
     type: asset.playerId ? 'PLAYER' : 'PICK',
@@ -54,7 +57,6 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
     name: asset.player ? `${asset.player.firstName} ${asset.player.lastName}` : (asset.pickNameSnapshot || 'Draft Pick'),
     sourceTeamId: asset.fromTeamId,
     currentZone: `trade-block-${asset.toTeamId}`,
-    meta: asset.player || asset.draftPick
   }));
 
   const involvedTeamIds = Array.from(new Set(trade.assets.flatMap(a => [a.fromTeamId, a.toTeamId])));
@@ -66,6 +68,13 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
   });
 
   const initiatorName = teamDictionary[trade.initiatingTeamId] || 'Another Team';
+
+  const summaryTeams: SummaryTeam[] = involvedTeamIds.map((id) => ({
+    id,
+    name: teamDictionary[id],
+    isViewer: id === myTeamId,
+    receives: trade.assets.filter((a) => a.toTeamId === id).map((a) => ({ row: summaryRow(a, now), from: a.fromTeam.name })),
+  }));
 
   // Every team approved but it's waiting on a team's moves: the stuck team sees why, live.
   const hold = heldView(status, trade.approvals, teamDictionary, myTeamId);
@@ -82,13 +91,13 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
     PROCESSED: "bg-blue-100 text-blue-700",
   };
 
-  const customTitle = (
-    <div className="flex items-center gap-4">
-      <Link href="/trades" className="text-slate-400 hover:text-slate-600 font-bold">&larr;</Link>
-      <span className="text-xl font-bold text-slate-900">
+  const header = (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <Link href="/trades" aria-label="Back to trades" className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 font-bold">&larr;</Link>
+      <h1 className="text-xl font-bold text-slate-900">
         {isInitiator ? "Your Proposal" : `Offer from ${initiatorName}`}
-      </span>
-      <span className={`text-sm px-3 py-1 rounded-full ml-4 uppercase tracking-wider font-bold ${statusColors[status] || 'bg-slate-100 text-slate-700'}`}>
+      </h1>
+      <span className={`text-sm px-3 py-1 rounded-full uppercase tracking-wider font-bold ${statusColors[status] || 'bg-slate-100 text-slate-700'}`}>
         {status}
       </span>
       {status === 'PENDING' && trade.expiresAt && (
@@ -143,49 +152,63 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
       </p>
     ));
 
+  // Every answer sits at the bottom, under Your moves (owner, 2026-12-23): Approve with Counter
+  // and Decline beside it, or the proposer's Cancel. The top only says where things stand.
+  const actions = viewer && status === 'PENDING' && (
+    <TradeActionButtons
+      tradeId={trade.id}
+      isPrimaryManager={viewer.isPrimaryManager}
+      isInitiator={isInitiator}
+      status={status}
+      redirectTo="/trades"
+      hasApproved={hasApproved}
+      pendingApprovalsCount={pendingApprovalsCount}
+      held={hold.held}
+      waitingOn={hold.waitingOn}
+      ownStuck={hold.ownStuck}
+      onTradePage
+    />
+  );
+  const responding = acceptMoves?.mode === 'approve';
+
   return (
     <div className="h-full bg-slate-50 min-h-screen px-4 py-8">
-      <div className="max-w-5xl mx-auto w-full">
-        
+      <div className="max-w-5xl mx-auto w-full space-y-8">
+
         {/* 🎙️ Move the Media Network to the very top! */}
         {trade.status === 'PROCESSED' && (
-          <TradeMediaSection 
-            aiAnalysis={trade.aiAnalysis} 
+          <TradeMediaSection
+            aiAnalysis={trade.aiAnalysis}
             tradeId={trade.id}
           />
         )}
 
-        <TradeSummary 
-          tradeAssetsList={uiAssets}
-          involvedTeamIds={involvedTeamIds}
-          teamDictionary={teamDictionary}
-          title={customTitle}
-          notice={
-            (statusNotice || noteCard) && (
-              <div className="space-y-3">
-                {statusNotice || null}
-                {noteCard}
-              </div>
-            )
-          }
-          actionButtons={viewer && (
-            <TradeActionButtons 
-              tradeId={trade.id} 
-              isPrimaryManager={viewer.isPrimaryManager}
-              isInitiator={isInitiator}
-              status={status} 
-              redirectTo="/trades"
-              hasApproved={hasApproved} 
-              pendingApprovalsCount={pendingApprovalsCount} 
-              held={hold.held}
-              waitingOn={hold.waitingOn}
-              ownStuck={hold.ownStuck}
-              onTradePage
-            />
+        <header className="space-y-3">
+          {header}
+          {statusNotice || null}
+          {noteCard}
+          {responding && !actBlocked && (
+            <a href="#your-moves" className="inline-flex h-10 items-center rounded-lg px-2 -ml-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">
+              Respond to this offer ↓
+            </a>
           )}
-        />
+        </header>
 
-        {acceptMoves && <AcceptMovesSection tradeId={trade.id} data={acceptMoves} blockedReason={actBlocked} />}
+        <TradeSummary teams={summaryTeams} />
+
+        {/* The diagram earns its space only with 3+ teams, where the cards alone get hard to follow. */}
+        {involvedTeamIds.length > 2 && (
+          <section aria-labelledby="trade-flow" className="hidden lg:block bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+            <h2 id="trade-flow" className="mb-4 text-lg font-semibold text-slate-900">How the assets move</h2>
+            <TradeFlowDiagram tradeAssetsList={uiAssets} involvedTeamIds={involvedTeamIds} teamNames={teamDictionary} />
+          </section>
+        )}
+
+        {acceptMoves && (
+          <AcceptMovesSection tradeId={trade.id} data={acceptMoves} blockedReason={actBlocked} secondaryActions={responding ? actions : undefined} />
+        )}
+        {/* A held trade has no actions left: the notice and Your moves cover it. */}
+        {!responding && !hold.held && actions && <div className="flex justify-end border-t border-slate-200 pt-4">{actions}</div>}
 
       </div>
     </div>

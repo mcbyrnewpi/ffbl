@@ -17,9 +17,11 @@ interface Props {
   data: AcceptMoves;
   /** Why the viewer can't act (a co-manager, or past the deadline); null when they can. */
   blockedReason: string | null;
+  /** Counter and Decline, shown beside Approve so every answer is in one place. */
+  secondaryActions?: React.ReactNode;
 }
 
-export default function AcceptMovesSection({ tradeId, data, blockedReason }: Props) {
+export default function AcceptMovesSection({ tradeId, data, blockedReason, secondaryActions }: Props) {
   const router = useRouter();
   const { teamId, roster, incoming, options, settings, mode } = data;
   const [start] = useState(() => startingMoves({ roster, incomingIds: incoming.map((p) => p.id), options, initialMoves: data.initialMoves }));
@@ -99,14 +101,17 @@ export default function AcceptMovesSection({ tradeId, data, blockedReason }: Pro
           <span>{error}</span>
         </p>
       )}
-      <button
-        type="button"
-        onClick={submit}
-        disabled={!fits || saving || Boolean(blockedReason)}
-        className="h-11 w-full rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-700"
-      >
-        {saving ? 'Saving…' : label}
-      </button>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <button
+          type="button"
+          onClick={submit}
+          disabled={!fits || saving || Boolean(blockedReason)}
+          className="h-11 w-full rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-700 sm:flex-1"
+        >
+          {saving ? 'Saving…' : label}
+        </button>
+        {secondaryActions && <div className="flex gap-2">{secondaryActions}</div>}
+      </div>
       {blockedReason ? (
         <p role="note" className="text-xs text-slate-600">
           {blockedReason}

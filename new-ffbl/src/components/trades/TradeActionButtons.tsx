@@ -132,14 +132,34 @@ export default function TradeActionButtons({
     );
   }
 
-  // UI for someone who needs to respond
+  // UI for someone who needs to respond. On the trade page these sit beside Approve, at the
+  // bottom of the Your moves section, as secondary buttons (owner, 2026-12-23); the section
+  // already says why a co-manager can't act.
+  if (onTradePage) {
+    const secondary = 'flex h-11 flex-1 sm:flex-none items-center justify-center rounded-lg border bg-white px-5 text-sm font-semibold transition-colors';
+    return (
+      <>
+        {blocked ? (
+          <span aria-disabled="true" className={`${secondary} border-slate-200 text-slate-400 cursor-not-allowed`}>
+            Counter offer
+          </span>
+        ) : (
+          <Link href={`/trades/build?counter=${tradeId}`} className={`${secondary} border-slate-300 text-slate-800 hover:bg-slate-50`}>
+            Counter offer
+          </Link>
+        )}
+        <button onClick={handleDecline} disabled={isLoading || blocked} className={`${secondary} border-red-200 text-red-700 enabled:hover:bg-red-50 ${disabledStyle}`}>
+          {isLoading ? 'Declining…' : 'Decline'}
+        </button>
+      </>
+    );
+  }
+
   return (
     <>
-      {!onTradePage && (
-        <Link href={movesLink} className="px-6 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-bold rounded-lg transition-colors flex items-center justify-center">
-          Review offer
-        </Link>
-      )}
+      <Link href={movesLink} className="px-6 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-bold rounded-lg transition-colors flex items-center justify-center">
+        Review offer
+      </Link>
 
       {blocked ? (
         <span aria-disabled="true" className="px-6 py-2 bg-slate-100 text-slate-700 text-sm font-bold rounded-lg opacity-50 cursor-not-allowed flex items-center justify-center">

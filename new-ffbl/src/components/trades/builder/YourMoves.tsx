@@ -65,6 +65,10 @@ export default function YourMoves({ incoming, roster, impact, overFromTrade, own
   };
   const over = impact.filter((r) => r.over > 0);
   const ready = missing.length === 0 && over.length === 0;
+  // Two steps when players are coming in: place them first, since where they play decides
+  // where you need room (owner, 2026-12-23: it wasn't clear what to do first).
+  const placed = missing.length === 0;
+  const stepped = incoming.length > 0;
 
   return (
     <section aria-labelledby="your-moves" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -94,9 +98,15 @@ export default function YourMoves({ incoming, roster, impact, overFromTrade, own
           </p>
         </div>
 
-        {incoming.length > 0 && (
-          <div>
-            <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Coming in</h4>
+        {stepped && (
+          <div className={`rounded-lg border p-3 ${placed ? 'border-slate-200' : 'border-blue-300 bg-blue-50/60'}`}>
+            <StepHeading n={1} done={placed} title={incoming.length === 1 ? `Place ${incoming[0].name}` : 'Place incoming players'}>
+              {!incoming.some((p) => p.status === 'ACTIVE')
+                ? 'Nothing to choose: they arrive on their lists.'
+                : placed
+                  ? 'Done. You can still change it.'
+                  : 'Choose the level each player coming in plays at.'}
+            </StepHeading>
             <ul className="mt-1 divide-y divide-slate-100">
               {incoming.map((p) => (
                 <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
@@ -129,7 +139,17 @@ export default function YourMoves({ incoming, roster, impact, overFromTrade, own
         )}
 
         <div>
-          <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Your roster</h4>
+          {stepped ? (
+            <StepHeading n={2} done={placed && over.length === 0} title="Corresponding moves">
+              {!placed
+                ? 'Place incoming players first: where they play decides where you need room.'
+                : over.length > 0
+                  ? 'Make room: move or drop players at the levels marked over.'
+                  : 'None needed. You can still move or drop players.'}
+            </StepHeading>
+          ) : (
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Your roster</h4>
+          )}
           <div className="mt-1 divide-y divide-slate-100 rounded-lg border border-slate-200">
             {order.map((g) => {
               const members = roster.filter(g.has);
@@ -217,6 +237,29 @@ export default function YourMoves({ incoming, roster, impact, overFromTrade, own
         </div>
       </div>
     </section>
+  );
+}
+
+function StepHeading({ n, done, title, children }: { n: number; done: boolean; title: string; children: React.ReactNode }) {
+  return (
+    <div className="mb-2 flex items-start gap-2">
+      <span
+        aria-hidden="true"
+        className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${done ? 'bg-blue-100 text-blue-800' : 'bg-slate-900 text-white'}`}
+      >
+        {done ? <Check size={14} /> : n}
+      </span>
+      <div>
+        <h4 className="text-sm font-semibold text-slate-900">
+          <span className="sr-only">
+            Step {n}
+            {done ? ', done' : ''}:{' '}
+          </span>
+          {title}
+        </h4>
+        <p className="text-xs text-slate-600">{children}</p>
+      </div>
+    </div>
   );
 }
 

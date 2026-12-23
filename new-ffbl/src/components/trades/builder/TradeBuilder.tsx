@@ -90,6 +90,7 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
   }, [toast]);
 
   const teamName = (id: string) => teams.find((t) => t.id === id)?.name ?? 'Unknown team';
+  const teamNames = useMemo(() => Object.fromEntries(teams.map((t) => [t.id, t.name])), [teams]);
   const rosters = useMemo(() => {
     const byTeam: Record<string, ProjectedPlayer[]> = {};
     for (const p of players)
@@ -414,7 +415,7 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
                   }) as UIAsset,
               )}
               involvedTeamIds={draft.teamIds}
-              getTeamName={teamName}
+              teamNames={teamNames}
             />
           </div>
         )}
