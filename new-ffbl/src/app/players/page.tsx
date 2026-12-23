@@ -185,7 +185,7 @@ function PlayerSearchContent() {
         alert(`${player.firstName} ${player.lastName} added to your ${targetLevel} Roster!`);
       } else {
         const error = await res.json();
-        alert(error.message || "Failed to add player.");
+        alert(error.error || "Failed to add player.");
       }
     } catch (err) {
       alert("An unexpected error occurred.");

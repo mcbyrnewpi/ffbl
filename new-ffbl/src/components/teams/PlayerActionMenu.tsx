@@ -80,7 +80,7 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
       
       if (!res.ok) {
         const error = await res.json();
-        alert(error.message || "Failed to process roster move.");
+        alert(error.error || "Failed to process roster move.");
       } else {
         setIsOpen(false);
         setShowIl60Form(false);

@@ -108,30 +108,36 @@ Other modelling choices worth knowing:
 
 ### Roster rules ("the Bouncer")
 
-The rules live in `src/lib/roster-rules.ts`. Every player move goes through `PATCH /api/players/[playerId]`, which runs these checks in order. First, who may make it (`server/roster/permissions.ts`): any manager of a team, co-managers included, moves his own team's players and claims free agents onto his own team; links an MLB profile only for his own players and free agents, and only a first link (changing or removing one is the commissioner's), and the profile must match the player's surname, first initial and birthdate (`server/mlb/link-check.ts`; the commissioner can link past a mismatch); sending a player to another team takes a trade; the commissioner may do anything.
+Every player move goes through `PATCH /api/players/[playerId]`, a thin route over `movePlayer` (`server/roster/service.ts`), which runs these checks in order. First, who may make it (`server/roster/permissions.ts`): any manager of a team, co-managers included, moves his own team's players and claims free agents onto his own team; links an MLB profile only for his own players and free agents, and only a first link (changing or removing one is the commissioner's), and the profile must match the player's surname, first initial and birthdate (`server/mlb/link-check.ts`; the commissioner can link past a mismatch); sending a player to another team takes a trade; the commissioner may do anything. The body is validated (`server/roster/schemas.ts`), and anything else the browser sends is dropped.
 
 ```mermaid
 flowchart TD
     A["Move requested"] --> P{"Signed in, and may<br/>change this player?"}
     P -->|no| PX["401 or 403, with the reason"]
-    P -->|yes| B{"Locked on the 60-day IL?"}
+    P -->|yes| L{"New MLB link?"}
+    L -->|yes| LM{"Profile matches<br/>the player?"}
+    LM -->|no| LX["Blocked, names both"]
+    LM -->|yes| B
+    L -->|no| B{"Locked on the 60-day IL?"}
     B -->|"yes, not a drop"| BX["Blocked until the unlock date"]
-    B -->|"no, or dropping"| D{"Moving to AAA/AA/A?"}
-    D -->|no| G
-    D -->|yes| E{"Bouncer: eligible<br/>for that level?"}
+    B -->|"no, or dropping"| D{"Moving to AAA/AA/A,<br/>or activating there?"}
+    D -->|no| T
+    D -->|yes| E{"Eligible for that level?<br/>(only the moving player)"}
     E -->|no| EX["Blocked, with the reason"]
-    E -->|yes| F{"Poison pill: is the rest<br/>of the farm system legal?"}
-    F -->|no| FX["Blocked, names the offender"]
-    F -->|yes| G{"Roster limits on and<br/>would this overfill?"}
+    E -->|yes| T{"In the trade lock: changed meanwhile,<br/>or promised in a pending trade?"}
+    T -->|yes| TX["409, with the reason"]
+    T -->|no| G{"Limits on, and the level or list<br/>he joins would be over?"}
     G -->|yes| HX["Blocked, shows the limit"]
     G -->|no| I["Apply the move and<br/>write a Transaction"]
 ```
+
+Only the list or level the player joins is checked against its limit, counted with `countRoster` (`server/roster/limits.ts`, the same counting trades use), inside the trade lock so two moves can't both take the last spot. Moving a player off a level that is already over is always allowed.
 
 Coming off the IL or NA list needs a level: the route refuses to activate a player who has none. The roster menus (`PlayerActionMenu`, `AddPlayerMenu`) ask `/api/players/level-options` when they open and list only the levels that pass, and so does Your moves in trades.
 
 Linking a player to an MLB profile sends only the MLB id. The server fetches the full profile (`server/mlb/profile.ts`), career stats included, and saves nothing if MLB can't be reached: missing stats count as zero, so a partial profile would pass a veteran as a prospect. The roster menus offer the link to any player without a profile.
 
-**Eligibility by level**, from `checkMinorLeagueEligibility`. It reads the player's stored MLB profile; a player with no MLB data can't be verified and is rejected.
+**Eligibility by level**, from `checkLevelEligibility` (`server/roster/eligibility.ts`). It reads the player's stored MLB profile; a player with no MLB data can't be verified and is rejected.
 
 | Level | Age | Career experience caps | Exemptions |
 | :--- | :--- | :--- | :--- |

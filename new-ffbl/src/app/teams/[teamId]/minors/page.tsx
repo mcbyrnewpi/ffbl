@@ -3,7 +3,8 @@ import { prisma } from '@/lib/prisma';
 import FarmSystem from '@/components/teams/FarmSystem';
 import { getViewer } from '@/server/auth';
 import { withTradeLocks } from '@/server/trades/lock-view';
-import { checkMinorLeagueEligibility } from '@/lib/roster-rules';
+import { checkLevelEligibility } from '@/server/roster/eligibility';
+import { eligibilityFactsFromPlayer } from '@/server/roster/stats';
 
 export default async function MinorsPage(props: { params: Promise<{ teamId: string }> }) {
   const { teamId } = await props.params;
@@ -40,12 +41,13 @@ export default async function MinorsPage(props: { params: Promise<{ teamId: stri
   if (!team) return null;
 
   // Run the bouncer on every player and attach any violations
+  const now = new Date();
   const playersWithViolations = (await withTradeLocks(team.players, viewer)).map(player => {
     // We know they are in the minors based on the Prisma query above
-    const check = checkMinorLeagueEligibility(player, player.level || 'A');
+    const check = checkLevelEligibility(eligibilityFactsFromPlayer(player), player.level || 'A', now);
     return {
       ...player,
-      violation: check.isEligible ? null : check.reason // null if good, string if illegal
+      violation: check.ok ? null : check.reason // null if good, string if illegal
     };
   });
 

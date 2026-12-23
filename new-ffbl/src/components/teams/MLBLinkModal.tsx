@@ -72,7 +72,7 @@ export default function MlbLinkModal({ player, isOpen, onClose, onSuccess }: Mlb
         onSuccess?.();
       } else {
         const errorData = await res.json();
-        alert(`Failed to link: ${errorData.message || errorData.error}`);
+        alert(`Failed to link: ${errorData.error}`);
       }
     } catch (error) {
       console.error("Link failed", error);

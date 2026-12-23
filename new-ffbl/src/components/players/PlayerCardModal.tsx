@@ -82,7 +82,7 @@ export default function PlayerCardModal({ isOpen, onClose, player }: PlayerCardM
         onClose();
       } else {
         const error = await res.json();
-        alert(error.message || "Failed to add player.");
+        alert(error.error || "Failed to add player.");
       }
     } catch (err) {
       alert("An unexpected error occurred.");

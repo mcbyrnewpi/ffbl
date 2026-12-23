@@ -81,9 +81,7 @@ describe('PATCH /api/players/[playerId] and pending trades (T7)', () => {
     const res = await patch(promised, change);
 
     expect(res.status).toBe(409);
-    // The roster menus show `message`; newer screens show `error`.
-    expect(res.body.message).toMatch(/Player Promised is already in one of your proposed trades/);
-    expect(res.body.error).toBe(res.body.message);
+    expect(res.body.error).toMatch(/Player Promised is already in one of your proposed trades/);
     expect(await prisma.player.findUniqueOrThrow({ where: { id: promised } })).toEqual(before);
     expect(await prisma.transaction.count()).toBe(0);
   });
@@ -122,7 +120,7 @@ describe('PATCH /api/players/[playerId] and levels (R5)', () => {
     const { id } = await makeProspect({ teamId: A.teamId, level: null, status: 'NA' });
     const res = await patch(id, { status: 'ACTIVE' });
     expect(res.status).toBe(400);
-    expect(res.body.message).toMatch(/Choose a level/);
+    expect(res.body.error).toMatch(/Choose a level/);
     expect(await prisma.player.findUniqueOrThrow({ where: { id } })).toMatchObject({ level: null, status: 'NA' });
     expect(await typesFor(id)).toEqual([]);
   });
@@ -181,7 +179,7 @@ describe('PATCH /api/players/[playerId] linking an MLB profile', () => {
     const before = await prisma.player.findUniqueOrThrow({ where: { id: moving } });
     const res = await patch(moving, { mlbId: 123 });
     expect(res.status).toBe(status);
-    expect(res.body.message).toMatch(message);
+    expect(res.body.error).toMatch(message);
     expect(await prisma.player.findUniqueOrThrow({ where: { id: moving } })).toEqual(before);
   });
 
@@ -190,7 +188,7 @@ describe('PATCH /api/players/[playerId] linking an MLB profile', () => {
     const before = await prisma.player.findUniqueOrThrow({ where: { id: moving } });
     const res = await patch(moving, { mlbId: 123 });
     expect(res.status).toBe(400);
-    expect(res.body.message).toMatch(/Jackson Holliday, not Player Moving.*ask the commissioner/);
+    expect(res.body.error).toMatch(/Jackson Holliday, not Player Moving.*ask the commissioner/);
     expect(await prisma.player.findUniqueOrThrow({ where: { id: moving } })).toEqual(before);
   });
 
@@ -206,7 +204,7 @@ describe('PATCH /api/players/[playerId] linking an MLB profile', () => {
     for (const mlbId of [123, null]) {
       const res = await patch(id, { mlbId });
       expect(res.status).toBe(403);
-      expect(res.body.message).toMatch(/up to the commissioner/);
+      expect(res.body.error).toMatch(/up to the commissioner/);
     }
     expect(fetchMock).not.toHaveBeenCalled();
     expect((await prisma.player.findUniqueOrThrow({ where: { id } })).mlbId).toBe(456);
@@ -239,6 +237,14 @@ describe('a roster move and a trade at the same moment', () => {
   });
 });
 
+describe('PATCH /api/players/[playerId]: the request body', () => {
+  it.each([{ level: 'XYZ' }, { status: 'TRADED' }, { mlbId: 'abc' }, { mlbId: 1.5 }, { retroactiveDate: 'yesterday' }])('refuses %o with a 400, changing nothing', async (body) => {
+    const before = await prisma.player.findUniqueOrThrow({ where: { id: moving } });
+    expect((await patch(moving, body)).status).toBe(400);
+    expect(await prisma.player.findUniqueOrThrow({ where: { id: moving } })).toEqual(before);
+  });
+});
+
 describe('PATCH /api/players/[playerId]: who may change a player (S3)', () => {
   const unchanged = async (id: string) => {
     const before = await prisma.player.findUniqueOrThrow({ where: { id } });
@@ -261,7 +267,7 @@ describe('PATCH /api/players/[playerId]: who may change a player (S3)', () => {
     for (const change of [{ teamId: null }, { level: 'AAA' }, { teamId: B.teamId }]) {
       const res = await patch(moving, change);
       expect(res.status).toBe(403);
-      expect(res.body.message).toMatch(/your own team's players/);
+      expect(res.body.error).toMatch(/your own team's players/);
     }
     await check();
   });
@@ -270,7 +276,7 @@ describe('PATCH /api/players/[playerId]: who may change a player (S3)', () => {
     const check = await unchanged(moving);
     const res = await patch(moving, { teamId: B.teamId });
     expect(res.status).toBe(403);
-    expect(res.body.message).toMatch(/takes a trade/);
+    expect(res.body.error).toMatch(/takes a trade/);
     await check();
   });
 
