@@ -2,6 +2,7 @@
 // offering (position, level, age, rank, ETA, a stat line). The + button adds it; once it's in
 // the trade the row says where it's going and offers to take it out. An asset another live
 // trade holds shows "In trade" instead, linked to that trade when the viewer may open it.
+import { Fragment, type ReactNode } from 'react';
 import { Check, Plus, X } from 'lucide-react';
 import TradeProposedBadge from '../TradeProposedBadge';
 
@@ -41,6 +42,22 @@ const LEVEL_STYLE: Record<string, string> = {
 };
 const STATUS_LABEL: Record<string, string> = { IL: 'IL', IL_60: '60-day IL', NA: 'NA', SUSPENDED: 'Suspended', RETIRED: 'Retired' };
 
+/** Position, then level and list badges together, then age and ETA: whichever exist. */
+function playerFacts(asset: Extract<AssetRowData, { kind: 'PLAYER' }>): ReactNode[] {
+  const badges = (
+    <>
+      {asset.level && <span className={`rounded border px-1 font-semibold ${LEVEL_STYLE[asset.level] ?? ''}`}>{asset.level}</span>}
+      {STATUS_LABEL[asset.status] && <span className="rounded border border-red-200 bg-red-50 px-1 font-semibold text-red-800">{STATUS_LABEL[asset.status]}</span>}
+    </>
+  );
+  return [
+    asset.position && <span className="font-medium">{asset.position}</span>,
+    (asset.level || STATUS_LABEL[asset.status]) && <span className="flex items-center gap-1">{badges}</span>,
+    asset.age !== null && <span>Age {asset.age}</span>,
+    asset.eta && <span>ETA {asset.eta}</span>,
+  ].filter(Boolean);
+}
+
 export default function AssetRow({ asset, goingTo, onAdd, onRemove, from }: Props) {
   const inTrade = Boolean(goingTo);
   const readOnly = !onAdd && !onRemove;
@@ -60,28 +77,13 @@ export default function AssetRow({ asset, goingTo, onAdd, onRemove, from }: Prop
         {asset.kind === 'PLAYER' ? (
           <>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-slate-600">
-              {asset.position && (
-                <>
-                  <span className="font-medium">{asset.position}</span>
-                  <span aria-hidden="true">·</span>
-                </>
-              )}
-              {asset.level && <span className={`rounded border px-1 font-semibold ${LEVEL_STYLE[asset.level] ?? ''}`}>{asset.level}</span>}
-              {STATUS_LABEL[asset.status] && (
-                <span className="rounded border border-red-200 bg-red-50 px-1 font-semibold text-red-800">{STATUS_LABEL[asset.status]}</span>
-              )}
-              {asset.age !== null && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>Age {asset.age}</span>
-                </>
-              )}
-              {asset.eta && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>ETA {asset.eta}</span>
-                </>
-              )}
+              {/* A dot only between parts that are there: draftees have no level, some players no position. */}
+              {playerFacts(asset).map((part, i) => (
+                <Fragment key={i}>
+                  {i > 0 && <span aria-hidden="true">·</span>}
+                  {part}
+                </Fragment>
+              ))}
             </div>
             {asset.line && <div className="mt-0.5 truncate text-xs tabular-nums text-slate-500">{asset.line}</div>}
           </>
