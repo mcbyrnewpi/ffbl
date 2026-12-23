@@ -655,6 +655,10 @@ enum TradeCancelReason {
   // Automatic: a team committed one of this offer's assets to another trade.
   // cancelledByTeam is the team that committed it.
   ASSET_UNAVAILABLE
+  // Automatic: a pick in this offer was used in the draft. cancelledByTeam is its owner.
+  PICK_USED
+  // Automatic: the commissioner forfeited a pick in this offer. cancelledByTeam is its owner.
+  PICK_FORFEITED
 }
 
 enum ApprovalStatus {

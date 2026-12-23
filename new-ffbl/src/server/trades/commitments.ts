@@ -96,7 +96,7 @@ export async function assertNotCommitted(
  */
 export async function cancelConflictingTrades(
   tx: Tx,
-  input: AssetIds & { teamId: string; exceptTradeId: string; now: Date },
+  input: AssetIds & { teamId: string; exceptTradeId: string; now: Date; reason?: TradeCancelReason },
 ): Promise<{ playerIds: Set<string>; pickIds: Set<string> }> {
   const committedPlayers = new Set(input.playerIds);
   const committedPicks = new Set(input.pickIds);
@@ -115,7 +115,7 @@ export async function cancelConflictingTrades(
     where: { id: { in: conflicting.map((t) => t.id) }, status: TradeStatus.PENDING },
     data: {
       status: TradeStatus.CANCELLED,
-      cancelReason: TradeCancelReason.ASSET_UNAVAILABLE,
+      cancelReason: input.reason ?? TradeCancelReason.ASSET_UNAVAILABLE,
       cancelledByTeamId: input.teamId,
       closedAt: input.now,
     },

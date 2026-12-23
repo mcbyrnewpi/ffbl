@@ -59,7 +59,7 @@ export function makePick(viewer: Viewer, input: PickInput, now: Date = new Date(
         `${pickTradeName(pick, pick.originalOwner.name)} is in a trade every team has approved. It can be used once that trade completes or expires, or the commissioner can make this pick.`,
       );
     }
-    const released = await cancelConflictingTrades(tx, { playerIds: [], pickIds: [pick.id], teamId: pick.currentOwnerId, exceptTradeId: '', now });
+    const released = await cancelConflictingTrades(tx, { playerIds: [], pickIds: [pick.id], teamId: pick.currentOwnerId, exceptTradeId: '', now, reason: 'PICK_USED' });
 
     await tx.draftPick.update({ where: { id: pick.id }, data: { playerId: player.id, pickTime: now } });
     await tx.player.update({ where: { id: player.id }, data: { teamId: pick.currentOwnerId, level: null, status: 'ACTIVE', il60UnlockDate: null } });
@@ -107,7 +107,7 @@ export async function forfeitPick(viewer: Viewer, input: { draftPickId: string; 
     if (pick.playerId) throw conflict('This pick has already been used.');
     if (pick.forfeitedAt) throw conflict('This pick is already forfeited.');
 
-    const released = await cancelConflictingTrades(tx, { playerIds: [], pickIds: [pick.id], teamId: pick.currentOwnerId, exceptTradeId: '', now });
+    const released = await cancelConflictingTrades(tx, { playerIds: [], pickIds: [pick.id], teamId: pick.currentOwnerId, exceptTradeId: '', now, reason: 'PICK_FORFEITED' });
     await tx.draftPick.update({ where: { id: pick.id }, data: { forfeitedAt: now, forfeitReason: reason } });
     await logTransaction(tx, {
       type: 'FORFEIT_PICK',

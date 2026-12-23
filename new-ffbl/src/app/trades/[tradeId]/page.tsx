@@ -16,6 +16,7 @@ import { stuckTeams } from '@/server/trades/engine';
 import { heldLine, heldView, movesDue } from '@/server/trades/held-view';
 import { loadAcceptMoves } from '@/server/trades/accept-moves';
 import { canSeeTradeNote, loadTradeNote } from '@/server/trades/note';
+import { cancelNotice } from '@/lib/cancel-notice';
 
 export default async function TradeDetailsPage({ params }: { params: Promise<{ tradeId: string }> }) {
   const resolvedParams = await params;
@@ -127,11 +128,11 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
     </figure>
   );
 
+  const autoCancel = cancelNotice(trade);
   const statusNotice =
-    (trade.cancelReason === 'ASSET_UNAVAILABLE' && (
+    (autoCancel && (
       <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700">
-        <strong>Cancelled automatically:</strong> {trade.cancelledByTeam?.name ?? 'A team'} committed a player or
-        pick in this offer to another trade.
+        <strong>Cancelled automatically:</strong> {autoCancel}
       </p>
     )) ||
     (hold.held && (

@@ -119,7 +119,7 @@ describe('makePick', () => {
 
     expect(await prisma.trade.findUniqueOrThrow({ where: { id: offer.id } })).toMatchObject({
       status: 'CANCELLED',
-      cancelReason: 'ASSET_UNAVAILABLE',
+      cancelReason: 'PICK_USED',
       cancelledByTeamId: A.teamId,
     });
     expect((await prisma.draftPick.findUniqueOrThrow({ where: { id: first } })).isTradeLocked).toBe(false);
@@ -197,7 +197,7 @@ describe('forfeiting a pick (docked as a punishment)', () => {
     const offer = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [{ fromTeamId: A.teamId, toTeamId: B.teamId, draftPickId: first }] });
     await forfeitPick(commish, { draftPickId: first, reason });
 
-    expect(await prisma.trade.findUniqueOrThrow({ where: { id: offer.id } })).toMatchObject({ status: 'CANCELLED', cancelReason: 'ASSET_UNAVAILABLE' });
+    expect(await prisma.trade.findUniqueOrThrow({ where: { id: offer.id } })).toMatchObject({ status: 'CANCELLED', cancelReason: 'PICK_FORFEITED' });
     expect((await prisma.draftPick.findUniqueOrThrow({ where: { id: first } })).isTradeLocked).toBe(false);
     expect(await refusal(proposeTrade(A, { initiatingTeamId: A.teamId, assets: [{ fromTeamId: A.teamId, toTeamId: B.teamId, draftPickId: first }] }))).toEqual({
       status: 409,
