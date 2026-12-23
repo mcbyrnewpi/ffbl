@@ -35,7 +35,7 @@ function PickActionCell({ pick, isCommish, ...viewer }: { pick: PickRow } & Omit
   const trade = <TradeAction pick={pick} {...viewer} />;
   if (!isCommish || pick.playerId) return trade;
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
       {trade}
       <ForfeitPickControl pickId={pick.id} pickName={pickName(pick)} forfeited={Boolean(pick.forfeitedAt)} />
     </div>

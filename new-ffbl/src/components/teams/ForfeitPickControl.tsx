@@ -56,8 +56,14 @@ export default function ForfeitPickControl({ pickId, pickName, forfeited }: Prop
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={`${button} border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}>
-        <Ban size={14} aria-hidden="true" /> Dock pick
+      {/* Quiet on purpose: Trade is the row's main action, and a commissioner-only punishment
+          shouldn't be the biggest target on a phone (owner, 2026-12-23). Still 40px tall to tap. */}
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex h-10 items-center gap-1 rounded-lg px-2 text-xs font-semibold whitespace-nowrap text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"
+      >
+        <Ban size={13} aria-hidden="true" /> Dock pick
       </button>
       {open && (
         <Sheet
