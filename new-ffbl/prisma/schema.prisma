@@ -375,6 +375,7 @@ model User {
 
   tradeDecisions TradeApproval[] @relation("TradeDecisions")
   tradesProposed Trade[]         @relation("TradesProposed")
+  transactionsMade Transaction[] @relation("TransactionActor")
   tradeComments  TradeComment[]
 
   announcements   Announcement[]
@@ -420,6 +421,8 @@ model Team {
   tradeApprovals  TradeApproval[]
 
   transactions Transaction[]
+  transactionsFrom Transaction[] @relation("TransactionFromTeam")
+  transactionsTo   Transaction[] @relation("TransactionToTeam")
   standings    SeasonStanding[]
   hallOfFame TeamHallOfFame[]
 
@@ -668,8 +671,29 @@ model Transaction {
   tradeId     String?   
   trade       Trade?    @relation(fields: [tradeId], references: [id])
 
+  // Structured history (PLAN DB1), written only through logTransaction
+  // (server/transactions/log.ts). Null on rows from before 2026-12-23 and from the legacy site.
+  // Who made the move: the manager, or for a trade the team's approver. Null for the system.
+  actorUserId String?
+  actor       User?   @relation("TransactionActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  fromTeamId  String?
+  fromTeam    Team?   @relation("TransactionFromTeam", fields: [fromTeamId], references: [id], onDelete: SetNull)
+  toTeamId    String?
+  toTeam      Team?   @relation("TransactionToTeam", fields: [toTeamId], references: [id], onDelete: SetNull)
+  fromLevel   Level?
+  toLevel     Level?
+  fromStatus  Status?
+  toStatus    Status?
+  // When the move counts from, if not when it was recorded (a 60-day IL stint backdated to
+  // the injury). Read effectiveAt ?? createdAt.
+  effectiveAt DateTime?
+
   details   String?
   createdAt DateTime @default(now())
+
+  @@index([playerId, createdAt])
+  @@index([teamId, createdAt])
+  @@index([createdAt])
 }
 
 enum TransType {
@@ -689,6 +713,8 @@ enum TransType {
   ACTIVATE_FROM_NA
   RETIRE
   UNRETIRE
+  // A player linked to his MLB profile (server/mlb/link-check.ts checks it first).
+  LINK_MLB
 }
 
 model Season {

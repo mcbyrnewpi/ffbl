@@ -193,6 +193,18 @@ flowchart TD
 - **Held trades.** Rosters can change while an offer waits, so when the last approval finds another team's moves or roster no longer work, the approval is kept and the trade is held instead of refused (`completeOrHold` in `engine.ts`). That team's `TradeApproval.blockedAt` is set, it is emailed once (`server/trades/held-email.ts`), and the offer's expiry resets to 24 hours from the alert. It updates or confirms its moves through `POST /api/trades/moves`, which completes the trade or holds it for whichever team is now stuck (a newly stuck team gets its own email and a fresh 24 hours). Once every team has approved, nobody can withdraw, decline or counter. Nothing completes after the trade deadline. An expired held trade names the team that didn't act.
 - **All or nothing.** Execution is a single `prisma.$transaction`. If the final roster check fails, nothing moves and no history is written.
 
+### History (the Transaction log)
+
+Every modern roster change is one `Transaction` row, written through `logTransaction` (`server/transactions/log.ts`) in the same database transaction as the change itself. Each row records:
+
+- **what:** `type` (`ADD`, `DROP`, `TRADE`, `PROMOTE`, `DEMOTE`, `PLACE`, the IL and NA moves, `RETIRE`, `LINK_MLB`, `DRAFT`, …) and a readable `details` line;
+- **who:** `actorUserId`, the manager who made the move. For a trade it is the manager who approved for the receiving team, and for the player sync the commissioner who ran it. It's null for older rows;
+- **where from and to:** `fromTeamId`/`toTeamId`, `fromLevel`/`toLevel` and `fromStatus`/`toStatus`, so history can be read from columns rather than parsed from `details`;
+- **when:** `createdAt`, or `effectiveAt` when the move counts from an earlier date (a backdated 60-day IL stint). Read `effectiveAt ?? createdAt`;
+- **links:** `tradeId` for a trade's entries and its teams' corresponding moves, and `teamId`, the team whose history it belongs to.
+
+Writers: `movePlayer` (roster moves and MLB links), the trade engine (traded assets, corresponding moves, placements), the commissioner's player sync (retirements), and the draft (`make-pick`, not yet moved onto `logTransaction`). Rows written before these columns existed have them all null.
+
 ### Draft
 
 - The draft year is derived, not set: it is `currentSeason + 1`.
@@ -204,7 +216,7 @@ flowchart TD
 ### MLB data
 
 - **Matching.** `scripts/sync-mlb-ids.ts` matches players to MLB ids by name. `scripts/sync-mlb-raw-data.ts` stores each player's full profile in `mlbRawData`.
-- **Refresh.** The commissioner's "Sync Players" (`/api/admin/sync-players`) refreshes everyone in batches of 300 with a 1-second pause between batches. Managers can refresh their own team once every 24 hours (`/api/teams/[teamId]/sync-stats`).
+- **Refresh.** The commissioner's "Sync Players" (`/api/admin/sync-players`) refreshes everyone in batches of 300 with a 1-second pause between batches, and logs each newly retired player as a `RETIRE` entry. Managers can refresh their own team once every 24 hours (`/api/teams/[teamId]/sync-stats`).
 - **Player search** queries the local database and, optionally, MLB's search across the majors and all minor-league sport ids. MLB-only results are marked `isExternal` and imported on first use (`POST /api/players`).
 - **Retirement.** A player counts as retired if any of these is true:
   - MLB says so;
@@ -282,6 +294,7 @@ new-ffbl/src/server/
   settings.ts    cached league settings, level and round constants
   mlb/           one MLB client, isRetired()
   roster/        rules, limits, transaction-type inference (pure) + movePlayer service
+  transactions/  logTransaction: the one writer of the Transaction log
   trades/        schemas, escrow and lock logic (pure), propose/approve/decline engine, AI TradeContext
   draft/         pick-order math, pick service
   ai/            model config, run log, trade verdict and personas

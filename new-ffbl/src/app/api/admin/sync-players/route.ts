@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 // 🌟 NEW: Import your authOptions so the backend can read the session token!
 import { authOptions } from '@/server/auth-options';
+import { logTransaction } from '@/server/transactions/log';
 
 // 🌟 CRITICAL: Allows this specific route to run for up to 5 minutes to avoid Vercel timeouts
 export const maxDuration = 300; 
@@ -21,12 +22,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 
+    const actorUserId: string | null = (session?.user as { id?: string } | undefined)?.id ?? null;
+
     console.log("⚾ Starting Deep-Hydration MLB Raw Data Sync via Commish UI...");
 
     // 2. Get ALL players that HAVE an MLB ID
     const players = await prisma.player.findMany({
       where: { mlbId: { not: null } },
-      select: { id: true, mlbId: true, status: true },
+      select: { id: true, mlbId: true, status: true, teamId: true, level: true },
     });
 
     let successCount = 0;
@@ -97,9 +100,21 @@ export async function POST(request: Request) {
               retiredCount++;
             }
 
-            await prisma.player.update({
-              where: { id: player.id },
-              data: updatePayload,
+            const retiring = updatePayload.status === 'RETIRED';
+            await prisma.$transaction(async (tx) => {
+              await tx.player.update({ where: { id: player.id }, data: updatePayload });
+              // A retirement goes in the log under the commissioner who ran the sync (PLAN DB1).
+              if (retiring) {
+                await logTransaction(tx, {
+                  type: 'RETIRE',
+                  playerId: player.id,
+                  teamId: player.teamId,
+                  actorUserId: actorUserId,
+                  from: { teamId: player.teamId, level: player.level, status: player.status },
+                  to: { teamId: player.teamId, level: player.level, status: 'RETIRED' },
+                  details: 'Retired (MLB player sync)',
+                });
+              }
             });
 
             successCount++;

@@ -8,7 +8,7 @@
 //      player is checked, others are grandfathered, PLAN R5)
 //   5. inside the trade lock: he hasn't changed meanwhile, isn't promised in a trade (T7), and
 //      the list or level he's joining has room (limits.ts, the same counting trades use, R2)
-// then the update and its Transaction, together.
+// then the update and its Transaction (and a LINK_MLB entry for a new link), together.
 import { Prisma, type Level, type Status, type TransType } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import type { Viewer } from '@/server/auth';
@@ -17,6 +17,7 @@ import { badRequest, conflict, forbidden, notFound } from '@/server/http';
 import { fetchMlbProfile } from '@/server/mlb/profile';
 import { linkMismatch } from '@/server/mlb/link-check';
 import { assertNotCommitted } from '@/server/trades/commitments';
+import { logTransaction } from '@/server/transactions/log';
 import { tradeTransaction } from '@/server/trades/transaction';
 import { checkLevelEligibility, isMinorLevel } from './eligibility';
 import { countRoster, type RosterCounts } from './limits';
@@ -66,10 +67,11 @@ export async function movePlayer(viewer: Viewer, input: MoveInput, now: Date = n
     throw badRequest(`This player is locked on the 60-day IL until ${current.il60UnlockDate.toLocaleDateString()}.`);
   }
   let il60UnlockDate = current.il60UnlockDate;
+  let backdatedTo: Date | null = null;
   if (next.status === 'IL_60' && current.status !== 'IL_60') {
     // Noon, so the date doesn't shift a day across time zones.
-    const start = input.retroactiveDate ? new Date(`${input.retroactiveDate}T12:00:00`) : now;
-    il60UnlockDate = new Date(start.getTime() + 60 * DAY_MS);
+    backdatedTo = input.retroactiveDate ? new Date(`${input.retroactiveDate}T12:00:00`) : null;
+    il60UnlockDate = new Date((backdatedTo ?? now).getTime() + 60 * DAY_MS);
   } else if (next.teamId === null || next.status !== 'IL_60') {
     il60UnlockDate = null; // dropped or activated
   }
@@ -118,7 +120,27 @@ export async function movePlayer(viewer: Viewer, input: MoveInput, now: Date = n
         },
         include: { team: true },
       });
-      if (type) await tx.transaction.create({ data: { type, playerId: current.id, teamId: next.teamId ?? current.teamId, details } });
+      if (profile) {
+        await logTransaction(tx, {
+          type: 'LINK_MLB',
+          playerId: current.id,
+          teamId: current.teamId,
+          actorUserId: viewer.id,
+          details: ['Linked to MLB profile', profile.fullName, `(#${profile.id})`].filter(Boolean).join(' '),
+        });
+      }
+      if (type) {
+        await logTransaction(tx, {
+          type,
+          playerId: current.id,
+          teamId: next.teamId ?? current.teamId,
+          actorUserId: viewer.id,
+          from: { teamId: current.teamId, level: current.level, status: current.status },
+          to: { teamId: next.teamId, level: next.level, status: next.status },
+          effectiveAt: backdatedTo,
+          details,
+        });
+      }
       return updated;
     });
   } catch (error) {

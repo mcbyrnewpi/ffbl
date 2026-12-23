@@ -3,10 +3,11 @@
 // checked when a team commits them (propose or approve) and again for every team at
 // execution, because an offer can sit for days and ages, stats and rosters change
 // underneath it (PLAN S2, R5).
-import type { Prisma } from '@prisma/client';
+import type { Level, Prisma, Status, TransType } from '@prisma/client';
 import { checkLevelEligibility, isMinorLevel } from '@/server/roster/eligibility';
-import { classifyMove, type PlayerSpot } from '@/server/roster/moves';
+import { classifyMove } from '@/server/roster/moves';
 import { eligibilityFactsFromPlayer } from '@/server/roster/stats';
+import { logTransaction } from '@/server/transactions/log';
 import { movePlayerIds, type CorrespondingMoves } from './schemas';
 
 const IL60_DAYS = 60;
@@ -148,30 +149,29 @@ export async function findMoveProblem(
   });
 }
 
-/** Apply a team's moves and log each one. Check them first: this doesn't. */
-export async function applyMoves(tx: Prisma.TransactionClient, teamId: string, moves: CorrespondingMoves, now: Date) {
-  for (const playerId of moves.drops) {
-    await tx.player.update({ where: { id: playerId }, data: { teamId: null, il60UnlockDate: null } });
-    await tx.transaction.create({
-      data: { type: 'DROP', playerId, teamId, details: 'Dropped as corresponding move for trade execution.' },
-    });
-  }
+/** The trade a team's moves belong to, and who approved them for the team. */
+export type MovesContext = { tradeId: string; actorUserId: string | null };
 
-  const log = async (playerId: string, before: PlayerSpot, after: PlayerSpot, details: string) => {
-    const type = classifyMove(before, after);
-    if (type) await tx.transaction.create({ data: { type, playerId, teamId, details } });
-  };
-  const spotOf = (playerId: string) =>
-    tx.player.findUniqueOrThrow({ where: { id: playerId }, select: { teamId: true, level: true, status: true } });
+/** Apply a team's moves and log each one. Check them first: this doesn't. */
+export async function applyMoves(tx: Prisma.TransactionClient, teamId: string, moves: CorrespondingMoves, now: Date, ctx: MovesContext) {
+  const spotOf = (playerId: string) => tx.player.findUniqueOrThrow({ where: { id: playerId }, select: { teamId: true, level: true, status: true } });
+  type Spot = { teamId: string | null; level: Level | null; status: Status };
+  const log = (playerId: string, type: TransType | null, before: Spot, after: Spot, details: string) =>
+    type ? logTransaction(tx, { type, playerId, teamId, ...ctx, from: before, to: after, details }) : null;
+
+  for (const playerId of moves.drops) {
+    const before = await spotOf(playerId);
+    await tx.player.update({ where: { id: playerId }, data: { teamId: null, il60UnlockDate: null } });
+    await log(playerId, 'DROP', before, { ...before, teamId: null }, 'Dropped as corresponding move for trade execution.');
+  }
 
   for (const { playerId, newLevel } of moves.levelChanges) {
     const before = await spotOf(playerId);
     if (before.level === newLevel) continue;
     await tx.player.update({ where: { id: playerId }, data: { level: newLevel } });
-    const details = before.level
-      ? `Moved from ${before.level} to ${newLevel} as a corresponding move for trade.`
-      : `Placed at ${newLevel} as a corresponding move for trade.`;
-    await log(playerId, before, { ...before, level: newLevel }, details);
+    const after = { ...before, level: newLevel };
+    const details = before.level ? `Moved from ${before.level} to ${newLevel} as a corresponding move for trade.` : `Placed at ${newLevel} as a corresponding move for trade.`;
+    await log(playerId, classifyMove(before, after), before, after, details);
   }
 
   for (const { playerId, newStatus } of moves.statusChanges) {
@@ -181,7 +181,8 @@ export async function applyMoves(tx: Prisma.TransactionClient, teamId: string, m
       where: { id: playerId },
       data: { status: newStatus, il60UnlockDate: newStatus === 'IL_60' ? il60UnlockDate(now) : null },
     });
-    await log(playerId, before, { ...before, status: newStatus }, `Status changed from ${before.status} to ${newStatus} as a corresponding move for trade.`);
+    const after = { ...before, status: newStatus };
+    await log(playerId, classifyMove(before, after), before, after, `Status changed from ${before.status} to ${newStatus} as a corresponding move for trade.`);
   }
 }
 
@@ -189,18 +190,19 @@ export async function applyMoves(tx: Prisma.TransactionClient, teamId: string, m
  * Give each incoming player his chosen level, once he's on the team. Logged as PLACE, never
  * a promotion or demotion (R4), and only when his level changes: the trade entry covers the rest.
  */
-export async function applyPlacements(tx: Prisma.TransactionClient, teamId: string, moves: CorrespondingMoves) {
+export async function applyPlacements(tx: Prisma.TransactionClient, teamId: string, moves: CorrespondingMoves, ctx: MovesContext) {
   for (const { playerId, level } of moves.placements) {
-    const before = await tx.player.findUniqueOrThrow({ where: { id: playerId }, select: { level: true } });
+    const before = await tx.player.findUniqueOrThrow({ where: { id: playerId }, select: { teamId: true, level: true, status: true } });
     if (before.level === level) continue;
     await tx.player.update({ where: { id: playerId }, data: { level } });
-    await tx.transaction.create({
-      data: {
-        type: 'PLACE',
-        playerId,
-        teamId,
-        details: before.level ? `Placed at ${level} after the trade (was ${before.level}).` : `Placed at ${level} after the trade.`,
-      },
+    await logTransaction(tx, {
+      type: 'PLACE',
+      playerId,
+      teamId,
+      ...ctx,
+      from: before,
+      to: { ...before, level },
+      details: before.level ? `Placed at ${level} after the trade (was ${before.level}).` : `Placed at ${level} after the trade.`,
     });
   }
 }

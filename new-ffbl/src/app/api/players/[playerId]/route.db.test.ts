@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '@/lib/prisma';
-import { makeLeagueSettings, makeManager, makePlayer, makeProspect, makeTeam } from '@/server/test/factories';
+import { makeLeagueSettings, makeManager, makePlayer, makeProspect, makeTeam, makeUser } from '@/server/test/factories';
 import { declineTrade, proposeTrade, type Actor } from '@/server/trades/engine';
 import { levelOptions } from '@/server/roster/eligibility';
 import { eligibilityFactsFromPlayer } from '@/server/roster/stats';
@@ -16,8 +16,11 @@ vi.mock('@/server/auth', () => ({
     return session.viewer;
   },
 }));
-const signInAs = (teamId: string | null, role: TestViewer['role'] = 'OWNER', isPrimaryManager = true) =>
-  (session.viewer = { id: 'u-' + (teamId ?? role), role, teamId, isPrimaryManager });
+// A real user, since the log records who made each move (DB1).
+const signInAs = async (teamId: string | null, role: TestViewer['role'] = 'OWNER', isPrimaryManager = true) => {
+  const user = await makeUser({ teamId, role, isPrimaryManager });
+  session.viewer = { id: user.id, role, teamId, isPrimaryManager };
+};
 
 let A: Actor, B: Actor, promised: string, moving: string;
 
@@ -31,7 +34,7 @@ beforeEach(async () => {
   B = await actor('Bullet Club');
   promised = (await makeProspect({ teamId: A.teamId, lastName: 'Promised' })).id;
   moving = (await makePlayer({ teamId: A.teamId, lastName: 'Moving' })).id;
-  signInAs(A.teamId);
+  await signInAs(A.teamId);
 });
 
 afterEach(() => {
@@ -193,7 +196,7 @@ describe('PATCH /api/players/[playerId] linking an MLB profile', () => {
   });
 
   it('lets the commissioner link past a name mismatch', async () => {
-    signInAs(null, 'COMMISH', false);
+    await signInAs(null, 'COMMISH', false);
     mlbReturns([{ ...veteran, firstName: 'Jackson', lastName: 'Holliday', fullName: 'Jackson Holliday' }]);
     expect((await patch(moving, { mlbId: 123 })).status).toBe(200);
   });
@@ -209,7 +212,7 @@ describe('PATCH /api/players/[playerId] linking an MLB profile', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect((await prisma.player.findUniqueOrThrow({ where: { id } })).mlbId).toBe(456);
 
-    signInAs(null, 'COMMISH', false);
+    await signInAs(null, 'COMMISH', false);
     expect((await patch(id, { mlbId: 123 })).status).toBe(200);
   });
 
@@ -262,7 +265,7 @@ describe('PATCH /api/players/[playerId]: who may change a player (S3)', () => {
   });
 
   it("refuses another team's manager: no drops, moves or claims of a rival's player", async () => {
-    signInAs(B.teamId);
+    await signInAs(B.teamId);
     const check = await unchanged(moving);
     for (const change of [{ teamId: null }, { level: 'AAA' }, { teamId: B.teamId }]) {
       const res = await patch(moving, change);
@@ -281,7 +284,7 @@ describe('PATCH /api/players/[playerId]: who may change a player (S3)', () => {
   });
 
   it("lets a co-manager drop his team's player", async () => {
-    signInAs(A.teamId, 'OWNER', false);
+    await signInAs(A.teamId, 'OWNER', false);
     expect((await patch(moving, { teamId: null })).status).toBe(200);
     expect((await prisma.player.findUniqueOrThrow({ where: { id: moving } })).teamId).toBeNull();
   });
@@ -305,7 +308,7 @@ describe('PATCH /api/players/[playerId]: who may change a player (S3)', () => {
   });
 
   it('lets the commissioner act on any team', async () => {
-    signInAs(null, 'COMMISH', false);
+    await signInAs(null, 'COMMISH', false);
     expect((await patch(moving, { teamId: null })).status).toBe(200);
   });
 });

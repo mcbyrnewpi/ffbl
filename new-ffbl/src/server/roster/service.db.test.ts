@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
-import { makeLeagueSettings, makePlayer, makeProspect, makeTeam } from '@/server/test/factories';
+import { makeLeagueSettings, makeManager, makePlayer, makeProspect, makeTeam } from '@/server/test/factories';
 import { HttpError } from '@/server/http';
 import { movePlayer } from './service';
 
 const NOW = new Date('2027-05-01T16:00:00Z');
 let team: string;
-const manager = () => ({ id: 'u', role: 'OWNER' as const, teamId: team, isPrimaryManager: false });
+let userId: string;
+const manager = () => ({ id: userId, role: 'OWNER' as const, teamId: team, isPrimaryManager: false });
 const refusal = (p: Promise<unknown>) =>
   p.then(
     () => null,
@@ -16,6 +17,7 @@ const refusal = (p: Promise<unknown>) =>
 beforeEach(async () => {
   await makeLeagueSettings({ enforceRosterLimits: true, mlbLimit: 2, aaaLimit: 1, ilLimit: 1 });
   team = (await makeTeam()).id;
+  userId = (await makeManager(team, { isPrimaryManager: false })).id;
 });
 
 describe('movePlayer: roster limits (R2, counted like trades)', () => {
@@ -59,7 +61,12 @@ describe('movePlayer: the 60-day IL', () => {
     await movePlayer(manager(), { playerId: p.id, status: 'IL_60', retroactiveDate: '2027-04-20' }, NOW);
     const after = await prisma.player.findUniqueOrThrow({ where: { id: p.id } });
     expect(after.il60UnlockDate?.toISOString().slice(0, 10)).toBe('2027-06-19');
-    expect(await prisma.transaction.findFirst({ where: { playerId: p.id } })).toMatchObject({ type: 'PLACE_ON_IL_60' });
+    expect(await prisma.transaction.findFirst({ where: { playerId: p.id } })).toMatchObject({
+      type: 'PLACE_ON_IL_60',
+      fromStatus: 'ACTIVE',
+      toStatus: 'IL_60',
+      effectiveAt: new Date('2027-04-20T16:00:00Z'), // noon ET
+    });
   });
 
   it('allows only a drop before his date', async () => {
@@ -85,5 +92,43 @@ describe('movePlayer: linking', () => {
     } finally {
       globalThis.fetch = real;
     }
+  });
+});
+
+describe('movePlayer: the log (DB1)', () => {
+  it('records who moved him and where from and to', async () => {
+    const p = await makeProspect({ teamId: team, level: 'AA' });
+    await movePlayer(manager(), { playerId: p.id, level: 'A' }, NOW);
+    expect(await prisma.transaction.findFirstOrThrow({ where: { playerId: p.id } })).toMatchObject({
+      type: 'DEMOTE',
+      teamId: team,
+      actorUserId: userId,
+      fromTeamId: team,
+      toTeamId: team,
+      fromLevel: 'AA',
+      toLevel: 'A',
+      effectiveAt: null,
+    });
+  });
+
+  it('records a drop as leaving the team', async () => {
+    const p = await makePlayer({ teamId: team, level: 'MLB' });
+    await movePlayer(manager(), { playerId: p.id, teamId: null }, NOW);
+    expect(await prisma.transaction.findFirstOrThrow({ where: { playerId: p.id } })).toMatchObject({ type: 'DROP', fromTeamId: team, toTeamId: null });
+  });
+
+  it('records a link as its own entry', async () => {
+    const p = await makePlayer({ teamId: team, firstName: 'Linus', lastName: 'Link' });
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(JSON.stringify({ people: [{ id: 4242, fullName: 'Linus Link', firstName: 'Linus', lastName: 'Link' }] }))) as typeof fetch;
+    try {
+      await movePlayer(manager(), { playerId: p.id, mlbId: 4242 }, NOW);
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(await prisma.transaction.findFirstOrThrow({ where: { playerId: p.id, type: 'LINK_MLB' } })).toMatchObject({
+      actorUserId: userId,
+      details: 'Linked to MLB profile Linus Link (#4242)',
+    });
   });
 });

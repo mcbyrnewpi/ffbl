@@ -23,6 +23,7 @@ import {
   type TradeAssetInput,
 } from './schemas';
 import { tradeTransaction } from './transaction';
+import { logTransaction } from '@/server/transactions/log';
 
 /** Who is acting: the signed-in user and their team (routes check primary-manager status). */
 export type Actor = { userId: string; teamId: string };
@@ -328,8 +329,14 @@ async function completeOrHold(
   }
 
   // A. Each team's corresponding moves, checked just above.
-  const teamMoves = trade.approvals.map((a) => ({ teamId: a.teamId, moves: readStoredMoves(a.correspondingMoves) }));
-  for (const { teamId, moves } of teamMoves) await applyMoves(tx, teamId, moves, now);
+  // Each team's entries name the manager who approved for it.
+  const actorFor = (teamId: string) => trade.approvals.find((a) => a.teamId === teamId)?.decidedByUserId ?? null;
+  const teamMoves = trade.approvals.map((a) => ({
+    teamId: a.teamId,
+    moves: readStoredMoves(a.correspondingMoves),
+    ctx: { tradeId: trade.id, actorUserId: a.decidedByUserId ?? null },
+  }));
+  for (const { teamId, moves, ctx } of teamMoves) await applyMoves(tx, teamId, moves, now, ctx);
 
   // B. Traded players and picks change hands, recorded under today's names.
   const snapshots = await nameSnapshots(tx, trade.assets);
@@ -338,32 +345,34 @@ async function completeOrHold(
     await tx.tradeAsset.update({ where: { id: asset.id }, data: snapshots[i] });
     if (asset.playerId) {
       await tx.player.update({ where: { id: asset.playerId }, data: { teamId: asset.toTeamId } });
-      await tx.transaction.create({
-        data: {
-          type: 'TRADE',
-          playerId: asset.playerId,
-          teamId: asset.toTeamId,
-          tradeId: trade.id,
-          details: `Traded from ${asset.fromTeamNameSnapshot} to ${asset.toTeamNameSnapshot}`,
-        },
+      await logTransaction(tx, {
+        type: 'TRADE',
+        playerId: asset.playerId,
+        teamId: asset.toTeamId,
+        tradeId: trade.id,
+        actorUserId: actorFor(asset.toTeamId),
+        from: { teamId: asset.fromTeamId },
+        to: { teamId: asset.toTeamId },
+        details: `Traded from ${asset.fromTeamNameSnapshot} to ${asset.toTeamNameSnapshot}`,
       });
     }
     if (asset.draftPickId) {
       await tx.draftPick.update({ where: { id: asset.draftPickId }, data: { currentOwnerId: asset.toTeamId } });
-      await tx.transaction.create({
-        data: {
-          type: 'TRADE',
-          draftPickId: asset.draftPickId,
-          teamId: asset.toTeamId,
-          tradeId: trade.id,
-          details: `Acquired ${asset.pickNameSnapshot || 'Draft Pick'} via trade from ${asset.fromTeamNameSnapshot}.`,
-        },
+      await logTransaction(tx, {
+        type: 'TRADE',
+        draftPickId: asset.draftPickId,
+        teamId: asset.toTeamId,
+        tradeId: trade.id,
+        actorUserId: actorFor(asset.toTeamId),
+        from: { teamId: asset.fromTeamId },
+        to: { teamId: asset.toTeamId },
+        details: `Acquired ${asset.pickNameSnapshot || 'Draft Pick'} via trade from ${asset.fromTeamNameSnapshot}.`,
       });
     }
   }
 
   // Each team's incoming players go to the levels it chose, now they're on its roster.
-  for (const { teamId, moves } of teamMoves) await applyPlacements(tx, teamId, moves);
+  for (const { teamId, moves, ctx } of teamMoves) await applyPlacements(tx, teamId, moves, ctx);
 
   // C. Close the trade, then release its locks (other live trades may still hold some).
   await tx.trade.update({ where: { id: trade.id }, data: { status: TradeStatus.PROCESSED, closedAt: now } });

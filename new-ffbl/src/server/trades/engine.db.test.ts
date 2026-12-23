@@ -111,6 +111,11 @@ describe('approveTrade', () => {
     expect((await prisma.player.findUniqueOrThrow({ where: { id: pB } })).teamId).toBe(A.teamId);
     expect((await prisma.draftPick.findUniqueOrThrow({ where: { id: kB } })).currentOwnerId).toBe(A.teamId);
     expect(await prisma.transaction.count({ where: { tradeId: trade.id, type: 'TRADE' } })).toBe(3);
+    // Each entry names both teams and the manager who approved for the receiving team (DB1).
+    const log = await prisma.transaction.findMany({ where: { tradeId: trade.id, type: 'TRADE' } });
+    expect(log.find((t) => t.playerId === pA)).toMatchObject({ teamId: B.teamId, fromTeamId: A.teamId, toTeamId: B.teamId, actorUserId: B.userId });
+    expect(log.find((t) => t.playerId === pB)).toMatchObject({ fromTeamId: B.teamId, toTeamId: A.teamId, actorUserId: A.userId });
+    expect(log.find((t) => t.draftPickId === kB)).toMatchObject({ fromTeamId: B.teamId, toTeamId: A.teamId, actorUserId: A.userId });
     expect(await lockedPlayers()).toEqual([]);
     expect(await lockedPicks()).toBe(0);
   });
@@ -283,6 +288,12 @@ describe('corresponding move rules (S2)', () => {
     expect(await prisma.player.findUniqueOrThrow({ where: { id: back } })).toMatchObject({ status: 'ACTIVE', il60UnlockDate: null });
     const types = await prisma.transaction.findMany({ where: { playerId: { in: [pA2, back] } }, select: { type: true } });
     expect(types.map((t) => t.type).sort()).toEqual(['ACTIVATE_FROM_IL_60', 'PLACE_ON_IL_60']);
+    expect(await prisma.transaction.findFirstOrThrow({ where: { playerId: back } })).toMatchObject({
+      tradeId: trade.id,
+      actorUserId: B.userId,
+      fromStatus: 'IL_60',
+      toStatus: 'ACTIVE',
+    });
   });
 
   it('dropping a player from the 60-day IL clears his unlock date', async () => {
