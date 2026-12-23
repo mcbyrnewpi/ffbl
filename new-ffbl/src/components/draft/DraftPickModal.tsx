@@ -81,7 +81,10 @@ export default function DraftPickModal({
           }),
         });
 
-        if (!importRes.ok) throw new Error("Failed to import MLB player to database.");
+        if (!importRes.ok) {
+          const data = await importRes.json().catch(() => ({}));
+          throw new Error(data.error || "Couldn't add this player from MLB. Try again.");
+        }
         const importedPlayer = await importRes.json();
         finalPlayerId = importedPlayer.id; 
       }

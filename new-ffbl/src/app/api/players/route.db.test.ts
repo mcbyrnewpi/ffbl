@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '@/lib/prisma';
-import { POST } from './route';
+import { makeTeam, makePlayer } from '@/server/test/factories';
+import { GET, POST } from './route';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -23,5 +24,35 @@ describe('POST /api/players (adding a player from the MLB search)', () => {
     const res = await add({ mlbId: 123, firstName: 'New', lastName: 'Player' });
     expect(res.status).toBe(201);
     expect(await prisma.player.findFirstOrThrow()).toMatchObject({ mlbId: 123, mlbRawData: person, birthdate: new Date('2000-05-01') });
+  });
+});
+
+const search = (qs: string) => GET(new Request(`http://localhost/api/players?${qs}`));
+const mlbSearch = (people: object[]) => vi.stubGlobal('fetch', vi.fn(async () => Response.json({ people })));
+
+describe('GET /api/players (draft and link search)', () => {
+  it('finds a local player by his full name', async () => {
+    await makePlayer({ firstName: 'Gilberto', lastName: 'Jimenez' });
+    await makePlayer({ firstName: 'Gilberto', lastName: 'Other' });
+    const res = await (await search('name=Gilberto%20Jimenez')).json();
+    expect(res.map((p: { lastName: string }) => p.lastName)).toEqual(['Jimenez']);
+  });
+
+  it('never offers an MLB result for someone already in the database', async () => {
+    const team = await makeTeam();
+    await makePlayer({ firstName: 'Gil', lastName: 'Jimenez', mlbId: 101 }); // our name differs, still a free agent
+    await makePlayer({ firstName: 'Gilberto', lastName: 'Jimenez', mlbId: 102, teamId: team.id }); // owned
+    mlbSearch([
+      { id: 101, firstName: 'Gilberto', lastName: 'Jimenez' },
+      { id: 102, firstName: 'Gilberto', lastName: 'Jimenez' },
+      { id: 103, firstName: 'Gilberto', lastName: 'Jimenez' },
+    ]);
+    const res = await (await search('name=Gilberto%20Jimenez&unowned=true&searchMlb=true')).json();
+    const shown = res.map((p: { mlbId: number; isExternal?: boolean }) => [p.mlbId, Boolean(p.isExternal)]);
+    // 101 is ours and unowned: offered as our player, not imported again. 102 is on a team: not offered. 103 is new.
+    expect(shown).toEqual([
+      [101, false],
+      [103, true],
+    ]);
   });
 });

@@ -1,8 +1,10 @@
 // src/app/api/players/route.ts
 import { NextResponse } from 'next/server';
+import type { Level, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { HttpError } from '@/server/http';
 import { fetchMlbProfile } from '@/server/mlb/profile';
+import { nameWhere } from '@/server/players/search';
 
 export async function GET(request: Request) {
   try {
@@ -14,32 +16,24 @@ export async function GET(request: Request) {
     const position = searchParams.get('position');
     const playerStatus = searchParams.get('status'); 
 
+    // Everything but the name, reused for MLB results that turn out to be ours.
+    const filters: Prisma.PlayerWhereInput[] = [
+      level ? { level: level as Level } : {},
+      unowned ? { teamId: null } : {},
+      position ? { positions: { some: { abbrev: position } } } : {},
+      playerStatus === 'RETIRED' ? { status: 'RETIRED' } : playerStatus === 'ACTIVE' ? { status: { not: 'RETIRED' } } : {},
+    ];
+    const include = {
+      positions: true,
+      team: { select: { name: true, logoUrl: true } },
+      prospectRankings: true,
+      hallOfFame: { include: { team: { select: { name: true, logoUrl: true } } } }
+    };
+
     // 1. Search Local Database
     const localPlayers = await prisma.player.findMany({
-      where: {
-        AND: [
-          query ? {
-            OR: [
-              { firstName: { contains: query, mode: 'insensitive' } },
-              { lastName: { contains: query, mode: 'insensitive' } },
-            ],
-          } : {},
-          level ? { level: level as any } : {},
-          unowned ? { teamId: null } : {},
-          position ? { positions: { some: { abbrev: position } } } : {},
-          playerStatus === 'RETIRED' 
-            ? { status: 'RETIRED' } 
-            : playerStatus === 'ACTIVE' 
-              ? { status: { not: 'RETIRED' } } 
-              : {},
-        ]
-      },
-      include: {
-        positions: true,
-        team: { select: { name: true, logoUrl: true } },
-        prospectRankings: true,
-        hallOfFame: { include: { team: { select: { name: true, logoUrl: true } } } }
-      },
+      where: { AND: [nameWhere(query), ...filters] },
+      include,
       take: 50, 
       orderBy: { lastName: 'asc' }
     });
@@ -55,11 +49,22 @@ export async function GET(request: Request) {
         
         if (mlbRes.ok) {
           const mlbData = await mlbRes.json();
-          const localMlbIds = new Set(localPlayers.map(p => p.mlbId).filter(Boolean));
+          const people: any[] = mlbData.people || [];
+          // Anyone MLB returns who is already in our database is never offered as new: importing
+          // him again fails (mlbId is unique). If he passes the filters (e.g. a free agent in the
+          // draft search) he's offered as our player, even when our spelling of his name differs.
+          const ids = people.map((p) => p.id).filter((id): id is number => typeof id === 'number');
+          const known = ids.length ? await prisma.player.findMany({ where: { mlbId: { in: ids } }, select: { mlbId: true } }) : [];
+          const knownIds = new Set(known.map((p) => p.mlbId));
+          const shownIds = new Set(localPlayers.map((p) => p.id));
+          if (knownIds.size) {
+            const ours = await prisma.player.findMany({ where: { AND: [{ mlbId: { in: [...knownIds] as number[] } }, ...filters] }, include });
+            localPlayers.push(...ours.filter((p) => !shownIds.has(p.id)));
+          }
           const currentYear = new Date().getFullYear();
 
-          externalPlayers = (mlbData.people || [])
-            .filter((p: any) => !localMlbIds.has(p.id)) 
+          externalPlayers = people
+            .filter((p: any) => !knownIds.has(p.id)) 
             .map((p: any) => {
               
               // 🌟 HEURISTIC 1: Explicit MLB Status
