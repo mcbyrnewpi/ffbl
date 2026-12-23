@@ -10,6 +10,7 @@ import PlayerCardModal from '@/components/players/PlayerCardModal';
 import { Trophy, X } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import PageHeader from '@/components/layout/PageHeader';
+import { formatBirthdate } from '@/lib/birthdate';
 
 // --- THE HEADSHOT COMPONENT ---
 const PlayerHeadshot = ({ player }: { player: any }) => {
@@ -223,10 +224,7 @@ function PlayerSearchContent() {
     }
   };
 
-  const formatDate = (dateString: string | null | undefined) => {
-    if (!dateString) return 'Unknown';
-    return new Date(dateString).toLocaleDateString();
-  };
+  const formatDate = (dateString: string | null | undefined) => formatBirthdate(dateString) ?? 'Unknown';
 
   return (
     <PageContainer>

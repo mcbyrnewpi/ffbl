@@ -9,15 +9,13 @@ import { MILB_PARENT_MAP } from '@/lib/milb-map';
 import PlayerCardModal from '@/components/players/PlayerCardModal';
 import { useSession } from 'next-auth/react';
 import PlayerActionMenu from '@/components/teams/PlayerActionMenu';
+import { formatBirthdate } from '@/lib/birthdate';
 
 interface Props {
   variant?: 'full' | 'icon';
 }
 
-const formatDate = (dateString: string | null | undefined) => {
-  if (!dateString) return 'Unknown';
-  return new Date(dateString).toLocaleDateString();
-};
+const formatDate = (dateString: string | null | undefined) => formatBirthdate(dateString) ?? 'Unknown';
 
 // --- 🏗️ WRAPPER COMPONENT ---
 export default function GlobalSearch(props: Props) {

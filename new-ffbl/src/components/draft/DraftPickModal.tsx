@@ -3,6 +3,7 @@
 
 import { useState, useEffect } from "react";
 import { Search, Loader2, X, CheckCircle2, Cloud } from "lucide-react";
+import { formatBirthdate } from '@/lib/birthdate';
 
 export default function DraftPickModal({ 
   isOpen, 
@@ -110,19 +111,7 @@ export default function DraftPickModal({
     }
   };
 
-  // --- FORMAT DOB AS MM/DD/YYYY ---
-  const getDob = (player: any) => {
-    const rawDate = player.birthdate || player.mlbRawData?.birthDate;
-    if (!rawDate) return "DOB UNK";
-    
-    const d = new Date(rawDate);
-    // Add 1 to month (0-indexed), pad with 0 if needed
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    const yyyy = d.getFullYear();
-    
-    return `${mm}/${dd}/${yyyy}`;
-  };
+  const getDob = (player: any) => formatBirthdate(player.birthdate || player.mlbRawData?.birthDate) ?? 'DOB UNK';
 
   if (!isOpen || !activePick) return null;
 

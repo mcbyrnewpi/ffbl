@@ -8,11 +8,9 @@ import { MILB_PARENT_MAP } from '@/lib/milb-map';
 import MLBLinkModal from './MLBLinkModal'; 
 import PlayerActionMenu from './PlayerActionMenu'; 
 import PlayerCardModal from '../players/PlayerCardModal';
+import { formatBirthdate } from '@/lib/birthdate';
 
-const formatDate = (dateString: string | null | undefined) => {
-  if (!dateString) return 'Unknown';
-  return new Date(dateString).toLocaleDateString();
-};
+const formatDate = (dateString: string | null | undefined) => formatBirthdate(dateString) ?? 'Unknown';
 
 export default function FarmSystem({ team, isMyTeam }: { team: any, isMyTeam: boolean }) {
   const [view, setView] = useState<'list' | 'grid'>('grid');

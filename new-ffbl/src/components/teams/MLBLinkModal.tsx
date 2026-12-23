@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import { X, Search, Link as LinkIcon, AlertCircle, Database } from 'lucide-react';
+import { formatBirthdate } from '@/lib/birthdate';
 
 interface MlbLinkModalProps {
   player: any; 
@@ -85,7 +86,7 @@ export default function MlbLinkModal({ player, isOpen, onClose, onSuccess }: Mlb
   if (!isOpen || !isMounted || !player) return null;
 
   const localDob = player.birthdate || player.dob;
-  const formattedLocalDob = localDob ? new Date(localDob).toLocaleDateString() : 'Unknown';
+  const formattedLocalDob = formatBirthdate(localDob) ?? 'Unknown';
 
   return createPortal(
     <div className="fixed inset-0 z-[1000000] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-sm" onClick={(e) => { e.stopPropagation(); onClose(); }}>
@@ -179,7 +180,7 @@ export default function MlbLinkModal({ player, isOpen, onClose, onSuccess }: Mlb
                           {mlbPlayer.mlbRawData?.currentTeam?.name || 'No Current Affiliate'}
                         </span>
                         <span className="font-bold text-slate-800 bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded">
-                          DOB: {mlbPlayer.mlbRawData?.birthDate ? new Date(mlbPlayer.mlbRawData.birthDate).toLocaleDateString() : 'Unknown'}
+                          DOB: {formatBirthdate(mlbPlayer.mlbRawData?.birthDate) ?? 'Unknown'}
                         </span>
                       </div>
                     </div>
