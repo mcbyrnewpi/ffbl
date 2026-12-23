@@ -85,6 +85,7 @@ export default function AcceptMovesSection({ tradeId, data, blockedReason, secon
         options={options}
         checking={false}
         readOnly={Boolean(blockedReason) || saving}
+        limitsOff={!settings.enforceRosterLimits}
         onOwn={(id, choice) =>
           setOwn((prev) => {
             const next = { ...prev };

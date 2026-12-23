@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { MapPin } from 'lucide-react';
 import Sheet from '@/components/trades/builder/Sheet';
 import RosterImpactStrip from '@/components/trades/builder/RosterImpactStrip';
+import LimitsOffNote from '@/components/trades/builder/LimitsOffNote';
 import type { ImpactRow } from '@/lib/trade-draft';
 import type { UnplacedView } from '@/server/roster/placement';
 
@@ -71,7 +72,7 @@ export default function PlacePlayersSheet({ teamId, view }: { teamId: string; vi
           }
         >
           <div className="space-y-3 px-4 py-4">
-            {!view.limits.enforced && <p className="text-sm text-slate-600">Roster limits are off. You&apos;ll need to be within them when the commissioner turns them back on.</p>}
+            {!view.limits.enforced && <LimitsOffNote />}
             <RosterImpactStrip rows={rows} />
             <ul className="divide-y divide-slate-100">
               {view.players.map(({ row, options }) => {

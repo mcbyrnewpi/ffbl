@@ -208,6 +208,7 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
     <DealPanel
       teams={dealTeams}
       compact={compact}
+      limitsOff={!settings.enforceRosterLimits}
       onRemoveTeam={takeOutTeam}
       onRemoveAsset={(id) => setDraft((d) => removeAsset(d, id))}
       onBrowse={(id) => {
@@ -477,6 +478,7 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
             impact={viewer?.impact ?? []}
             options={levelsFailed ? null : levelOptions}
             checking={checkingLevels}
+            limitsOff={!settings.enforceRosterLimits}
             overFromTrade={rosterImpact(draft, viewerTeamId, rosters, settings)
               .rows.filter((r) => r.over > 0)
               .map((r) => r.key)}

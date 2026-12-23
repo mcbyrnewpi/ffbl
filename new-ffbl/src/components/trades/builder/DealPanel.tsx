@@ -2,6 +2,7 @@
 import { X } from 'lucide-react';
 import type { ImpactRow } from '@/lib/trade-draft';
 import RosterImpactStrip from './RosterImpactStrip';
+import LimitsOffNote from './LimitsOffNote';
 
 export type DealTeam = {
   id: string;
@@ -17,11 +18,14 @@ interface Props {
   onRemoveTeam: (teamId: string) => void;
   onRemoveAsset: (assetId: string) => void;
   onBrowse?: (teamId: string) => void;
+  /** The league isn't enforcing limits: say so once, above the teams. */
+  limitsOff?: boolean;
 }
 
-export default function DealPanel({ teams, compact = false, onRemoveTeam, onRemoveAsset, onBrowse }: Props) {
+export default function DealPanel({ teams, compact = false, onRemoveTeam, onRemoveAsset, onBrowse, limitsOff = false }: Props) {
   return (
     <div className="space-y-3">
+      {limitsOff && <LimitsOffNote />}
       {teams.map((team) => (
         <section key={team.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-label={`${team.name} in this trade`}>
           {/* A dark header like the trade page's team cards: each team reads as its own block. */}

@@ -16,6 +16,7 @@ import { legalLevels } from '@/lib/roster-menu';
 import type { LevelOption } from '@/server/roster/eligibility';
 import type { BuilderPlayer } from '@/server/trades/builder-data';
 import RosterImpactStrip from './RosterImpactStrip';
+import LimitsOffNote from './LimitsOffNote';
 import TradeProposedBadge from '../TradeProposedBadge';
 
 const GROUPS: { key: ImpactRow['key']; label: string; has: (p: BuilderPlayer) => boolean }[] = [
@@ -48,9 +49,11 @@ interface Props {
   readOnly?: boolean;
   onOwn: (playerId: string, choice: OwnChoice) => void;
   onPlace: (playerId: string, level: Placement) => void;
+  /** The league isn't enforcing limits: counts show, with a note instead of warnings. */
+  limitsOff?: boolean;
 }
 
-export default function YourMoves({ incoming, roster, impact, overFromTrade, own, placements, missing, options, checking, readOnly = false, onOwn, onPlace }: Props) {
+export default function YourMoves({ incoming, roster, impact, overFromTrade, own, placements, missing, options, checking, readOnly = false, limitsOff = false, onOwn, onPlace }: Props) {
   const levelsFor = (id: string) => legalLevels(options?.[id]);
   // Fixed when the step opens, so groups don't jump around as you fix them.
   const [order] = useState(() => [...GROUPS].sort((a, b) => Number(overFromTrade.includes(b.key)) - Number(overFromTrade.includes(a.key))));
@@ -81,6 +84,7 @@ export default function YourMoves({ incoming, roster, impact, overFromTrade, own
 
       <div className="space-y-4 px-4 py-3">
         <div>
+          {limitsOff && <LimitsOffNote className="mb-2" />}
           <RosterImpactStrip rows={impact} />
           {checking && <p className="mt-2 text-xs text-slate-600">Checking which levels each player can play at…</p>}
           <p role="status" className={`mt-2 flex items-start gap-1 text-sm ${ready ? 'text-slate-800' : 'text-amber-900'}`}>

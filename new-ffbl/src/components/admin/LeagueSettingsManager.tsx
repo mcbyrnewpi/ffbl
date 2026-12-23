@@ -129,15 +129,19 @@ export default function LeagueSettingsManager() {
             <h2 className="font-black text-slate-800 uppercase tracking-tight">Roster Construction</h2>
           </div>
           
-          <label className="flex items-center gap-2 cursor-pointer">
+          {/* One switch for every rule that counts the roster (PLAN R2): trades, roster moves, and placing draftees. */}
+          <label className="flex min-h-10 max-w-sm cursor-pointer items-start gap-2">
             <input 
               type="checkbox" 
               name="enforceRosterLimits" 
               checked={settings?.enforceRosterLimits || false}
               onChange={(e) => setSettings({...settings, enforceRosterLimits: e.target.checked})}
-              className="w-4 h-4 text-blue-600 rounded border border-slate-300 focus:ring-blue-500 shadow-sm"
+              className="mt-0.5 h-5 w-5 shrink-0 text-blue-600 rounded border border-slate-300 focus:ring-blue-500 shadow-sm"
             />
-            <span className="text-xs font-black uppercase text-slate-500 tracking-widest">Enforce Limits on Trades</span>
+            <span>
+              <span className="block text-sm font-semibold text-slate-900">Enforce roster limits</span>
+              <span className="block text-xs text-slate-600">Applies to trades, roster moves, and placing drafted players.</span>
+            </span>
           </label>
         </div>
         
