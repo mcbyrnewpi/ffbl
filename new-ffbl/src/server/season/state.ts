@@ -42,3 +42,11 @@ export function leagueState(settings: SettingsFields, season: SeasonFields | nul
 }
 
 export const deadlinePassed = (state: Pick<LeagueState, 'tradeDeadline'>, now: Date) => Boolean(state.tradeDeadline && now > state.tradeDeadline);
+
+/**
+ * After the compliance date, through the draft, managers can't add, drop or move players: only
+ * trades (with their corresponding moves) and placing drafted players (owner, 2026-12-28). The
+ * commissioner isn't held to it, so he can make forced moves.
+ */
+export const rostersFrozen = (phase: SeasonPhase) => phase === 'POST_COMPLIANCE';
+export const FROZEN_MESSAGE = 'Rosters are frozen until the season starts. Trades and placing drafted players still work.';

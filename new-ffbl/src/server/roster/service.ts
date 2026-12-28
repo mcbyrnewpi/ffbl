@@ -24,6 +24,7 @@ import { countRoster, type RosterCounts } from './limits';
 import { classifyMove } from './moves';
 import { playerChangeRefusal } from './permissions';
 import { eligibilityFactsFromPlayer } from './stats';
+import { loadLeagueState } from '@/server/season/load';
 
 export type MoveInput = {
   playerId: string;
@@ -51,7 +52,7 @@ export async function movePlayer(viewer: Viewer, input: MoveInput, now: Date = n
   };
 
   // 1. Who may.
-  const refusal = playerChangeRefusal(viewer, current, next);
+  const refusal = playerChangeRefusal(viewer, current, next, (await loadLeagueState()).phase);
   if (refusal) throw forbidden(refusal);
 
   // 2. Linking stores the full profile fetched from MLB, never the browser's copy: the rules read

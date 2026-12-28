@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
-import { makeLeagueSettings, makeManager, makePlayer, makeProspect, makeTeam } from '@/server/test/factories';
+import { makeLeagueSettings, makeManager, makePlayer, makeProspect, makeSeason, makeTeam } from '@/server/test/factories';
 import { HttpError } from '@/server/http';
 import { movePlayer } from './service';
 
@@ -132,3 +132,22 @@ describe('movePlayer: the log (DB1)', () => {
     });
   });
 });
+
+describe('movePlayer: after the compliance date (5b)', () => {
+  beforeEach(async () => {
+    await makeSeason(2027, { phase: 'POST_COMPLIANCE' });
+    await makeLeagueSettings({ activeSeason: 2027 });
+  });
+
+  it("refuses a manager's drop, and lets the commissioner make it", async () => {
+    const p = await makePlayer({ teamId: team, level: 'AA' });
+    expect(await refusal(movePlayer(manager(), { playerId: p.id, teamId: null }, NOW))).toEqual({
+      status: 403,
+      message: 'Rosters are frozen until the season starts. Trades and placing drafted players still work.',
+    });
+    const commish = { id: userId, role: 'COMMISH' as const, teamId: null, isPrimaryManager: false };
+    await movePlayer(commish, { playerId: p.id, teamId: null }, NOW);
+    expect((await prisma.player.findUniqueOrThrow({ where: { id: p.id } })).teamId).toBeNull();
+  });
+});
+

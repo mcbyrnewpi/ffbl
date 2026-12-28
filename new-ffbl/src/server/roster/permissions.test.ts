@@ -53,4 +53,31 @@ describe('playerChangeRefusal', () => {
   it('has nothing to refuse when nothing changes', () => {
     expect(playerChangeRefusal(manager('A'), theirs, theirs)).toBeNull();
   });
+
+  describe('after the compliance date (POST_COMPLIANCE, 5b)', () => {
+    const frozen = 'POST_COMPLIANCE' as const;
+    const draftee = { ...ours, level: null, mlbId: null };
+
+    it('freezes adds, drops, level and list moves for managers', () => {
+      for (const next of [{ ...ours, level: 'AAA' }, { ...ours, status: 'IL' }, { ...ours, teamId: null }]) {
+        expect(playerChangeRefusal(manager('A'), ours, next, frozen)).toMatch(/Rosters are frozen until the season starts/);
+      }
+      expect(playerChangeRefusal(manager('A'), freeAgent, { ...freeAgent, teamId: 'A' }, frozen)).toMatch(/frozen/);
+    });
+
+    it('still lets a manager place a drafted player and link an MLB profile', () => {
+      expect(playerChangeRefusal(manager('A'), draftee, { ...draftee, level: 'AA' }, frozen)).toBeNull();
+      expect(playerChangeRefusal(manager('A'), draftee, { ...draftee, mlbId: 7 }, frozen)).toBeNull();
+    });
+
+    it("doesn't apply to the commissioner, or in the other phases", () => {
+      expect(playerChangeRefusal(commish, ours, { ...ours, teamId: null }, frozen)).toBeNull();
+      expect(playerChangeRefusal(manager('A'), ours, { ...ours, teamId: null }, 'OFFSEASON')).toBeNull();
+      expect(playerChangeRefusal(manager('A'), ours, { ...ours, teamId: null }, 'REGULAR_SEASON')).toBeNull();
+    });
+
+    it("still names the real problem with another team's player first", () => {
+      expect(playerChangeRefusal(manager('A'), theirs, { ...theirs, teamId: null }, frozen)).toMatch(/your own team's players/);
+    });
+  });
 });

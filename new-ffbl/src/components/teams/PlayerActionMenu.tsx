@@ -14,30 +14,16 @@ import {
   Settings, 
   ChevronDown, 
   Lock,
-  CalendarOff
+  CalendarOff,
+  Snowflake
 } from 'lucide-react';
 import LevelMenuItems, { useLevelOptions } from '@/components/roster/LevelMenuItems';
 import MenuPanel from '@/components/roster/MenuPanel';
 import { useMlbLink } from '@/components/roster/useMlbLink';
 import { legalLevels, manageChoices } from '@/lib/roster-menu';
 import TradeProposedBadge from '@/components/trades/TradeProposedBadge';
-
-// 🚨 THE SPAM FIX: A module-level cache so 40 player cards share 1 single API request
-let cachedSettingsPromise: Promise<any> | null = null;
-let cachedSettings: any = null;
-
-const fetchSettings = () => {
-  if (cachedSettings) return Promise.resolve(cachedSettings);
-  if (!cachedSettingsPromise) {
-    cachedSettingsPromise = fetch('/api/settings')
-      .then(res => res.json())
-      .then(data => {
-        cachedSettings = data;
-        return data;
-      });
-  }
-  return cachedSettingsPromise;
-};
+import { fetchLeagueSettings, useRosterFreeze } from '@/components/roster/useRosterFreeze';
+import { FROZEN_MESSAGE } from '@/server/season/state';
 
 interface Props {
   player: any;
@@ -53,6 +39,7 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
   const [isOpen, setIsOpen] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isDeadlinePassed, setIsDeadlinePassed] = useState(false);
+  const frozen = useRosterFreeze();
   
   const { options, isLoading: isLoadingLevels } = useLevelOptions(player.id, isOpen);
   // Reopen with his real levels once he's linked.
@@ -60,9 +47,9 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
   const [showIl60Form, setShowIl60Form] = useState(false);
   const [retroDate, setRetroDate] = useState("");
 
-  // 🚨 Use the cached fetch instead of raw fetch
+  // One shared settings request for every menu on the page.
   useEffect(() => {
-    fetchSettings().then(settings => {
+    fetchLeagueSettings().then(settings => {
       if (settings?.tradeDeadline) {
         setIsDeadlinePassed(new Date() > new Date(settings.tradeDeadline));
       }
@@ -96,6 +83,16 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
   if (!myTeamId) return null;
 
   // 🚨 STATE 1: FREE AGENT (Dropdown to select level)
+  if (!player.teamId && frozen) {
+    return (
+      <div
+        className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 text-slate-500 text-xs font-bold rounded-lg border border-slate-200 whitespace-nowrap cursor-not-allowed"
+        title={FROZEN_MESSAGE}
+      >
+        <Snowflake size={14} aria-hidden="true" /> Rosters frozen
+      </div>
+    );
+  }
   if (!player.teamId) {
     return (
       <div className="relative">
@@ -165,6 +162,13 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
 
   const { levels, activate } = manageChoices(player, options);
   const mustChooseLevel = activate === 'choose-level';
+  // Frozen: only placing an unplaced (drafted) player and linking an MLB profile are left.
+  const placing = player.level === null && player.status === 'ACTIVE';
+  const frozenNote = frozen && (
+    <p className="px-3 py-2 text-xs text-slate-600 bg-slate-50 border-b border-slate-100 flex gap-1.5">
+      <Snowflake size={14} aria-hidden="true" className="shrink-0 mt-px" /> {FROZEN_MESSAGE}
+    </p>
+  );
 
   return (
     <div className="relative">
@@ -182,7 +186,16 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
 
       {isOpen && (
         <MenuPanel align="right" dropUp={dropUp} onClose={() => setIsOpen(false)}>
-          {isIL60Locked ? (
+          {frozenNote}
+          {frozen ? (
+            <LevelMenuItems
+              levels={placing ? levels : []}
+              isLoading={placing && isLoadingLevels}
+              label={(level) => `Place at ${level}`}
+              onChoose={(level) => handleAction({ level })}
+              onLink={needsLink ? () => { setIsOpen(false); openLink(); } : undefined}
+            />
+          ) : isIL60Locked ? (
             <>
               <div className="px-3 py-3 bg-red-50 border-b border-red-100 text-center">
                 <Lock size={16} className="text-red-600 mx-auto mb-1" />

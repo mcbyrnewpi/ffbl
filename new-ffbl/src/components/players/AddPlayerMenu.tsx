@@ -2,11 +2,13 @@
 "use client";
 
 import { useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Snowflake } from 'lucide-react';
 import LevelMenuItems, { useLevelOptions } from '@/components/roster/LevelMenuItems';
 import MenuPanel from '@/components/roster/MenuPanel';
 import { useMlbLink } from '@/components/roster/useMlbLink';
 import { legalLevels } from '@/lib/roster-menu';
+import { useRosterFreeze } from '@/components/roster/useRosterFreeze';
+import { FROZEN_MESSAGE } from '@/server/season/state';
 
 interface AddPlayerMenuProps {
   player: { id: string; mlbId?: number | null };
@@ -19,6 +21,18 @@ export default function AddPlayerMenu({ player, onAdd, isAdding }: AddPlayerMenu
   const { options, isLoading } = useLevelOptions(player.id, isOpen);
   // Reopen with his real levels once he's linked.
   const { needsLink, openLink, linkModal } = useMlbLink(player, () => setIsOpen(true));
+  const frozen = useRosterFreeze();
+
+  if (frozen) {
+    return (
+      <div className="flex-1">
+        <button type="button" disabled className="w-full bg-slate-100 text-slate-500 border border-slate-200 text-sm font-bold py-2.5 px-4 rounded-lg flex items-center justify-center gap-2 cursor-not-allowed">
+          <Snowflake size={14} aria-hidden="true" /> Rosters frozen
+        </button>
+        <p className="mt-1 text-xs text-slate-500">{FROZEN_MESSAGE}</p>
+      </div>
+    );
+  }
 
   return (
     <div className="relative flex-1">
