@@ -745,7 +745,23 @@ model Season {
   standings  SeasonStanding[]
   draftPicks DraftPick[]
 
+  // The league's year (step 5b). Only the active season's phase matters; the commissioner moves
+  // it on with Start compliance, Start season and End season. The draft for this year happens
+  // before its regular season, so the 2027 draft belongs to the 2027 season.
+  phase          SeasonPhase @default(OFFSEASON)
+  complianceDate DateTime?
+  tradeDeadline  DateTime?
+  startedAt      DateTime?
+  endedAt        DateTime?
+  activeFor      LeagueSettings[] @relation("ActiveSeason")
+
   updatedAt DateTime @updatedAt
+}
+
+enum SeasonPhase {
+  OFFSEASON       // end of last season until compliance: rosters open, offseason cap
+  POST_COMPLIANCE // after the 40-man check, through the draft: trades and placing draftees only
+  REGULAR_SEASON  // after the draft until End season
 }
 
 model SeasonStanding {
@@ -772,6 +788,12 @@ model LeagueSettings {
   id                  Int       @id @default(1)
   enforceRosterLimits Boolean   @default(true)
   
+  // The season the league is in, with its phase and dates (step 5b). Read it through
+  // server/season/state.ts, never directly.
+  activeSeason        Int?
+  activeSeasonRow     Season?   @relation("ActiveSeason", fields: [activeSeason], references: [year])
+  // Replaced by activeSeason and Season.tradeDeadline (5b.1); kept until the backfill has run
+  // everywhere, then dropped. Read only as a fallback before the backfill.
   currentSeason       Int       @default(2026) 
   isDraftOpen         Boolean   @default(false) 
   draftRounds         Int       @default(5)

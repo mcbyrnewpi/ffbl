@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/server/auth-options';
+import { ensureSeason, loadLeagueState } from '@/server/season/load';
 
 export async function GET(req: Request) {
   try {
@@ -13,8 +14,7 @@ export async function GET(req: Request) {
     if (queryYear) {
       yearToFetch = parseInt(queryYear);
     } else {
-      const settings = await prisma.leagueSettings.findUnique({ where: { id: 1 } });
-      yearToFetch = settings?.currentSeason || new Date().getFullYear();
+      yearToFetch = (await loadLeagueState()).standingsYear;
     }
 
     const standings = await prisma.seasonStanding.findMany({
@@ -41,19 +41,7 @@ export async function PATCH(req: Request) {
     const targetYear = parseInt(year);
 
     // 1. Ensure the Season record exists so we don't hit a Foreign Key error
-    await prisma.season.upsert({
-      where: { year: targetYear },
-      update: {},
-      create: {
-        year: targetYear,
-        ffblChampion: 'TBD',
-        playoffMvp: 'TBD',
-        regularSeasonBest: 'TBD',
-        mlbMvp: 'TBD',
-        mlbCyYoung: 'TBD',
-        mlbRoy: 'TBD',
-      }
-    });
+    await ensureSeason(prisma, targetYear);
 
     // 2. Use UPSERT to definitively prevent duplicates
     const updates = standings.map((s: any) => {

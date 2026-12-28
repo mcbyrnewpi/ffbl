@@ -9,6 +9,8 @@ import { ageOn } from '@/server/roster/stats';
 import { statLine } from '@/lib/stat-line';
 import type { MovesSettings } from '@/lib/trade-moves';
 import { lockView } from './lock-view';
+import { loadLeagueState } from '@/server/season/load';
+import { deadlinePassed } from '@/server/season/state';
 
 export type BuilderPlayer = {
   id: string;
@@ -64,7 +66,7 @@ export async function loadBuilderData(viewer: Viewer | null, opts: { counterTrad
     : null;
   const counter = counterTrade && counterTrade.status === 'PENDING' && canViewTrade(viewer, counterTrade) ? counterTrade : null;
 
-  const [teams, picks, settings, locks] = await Promise.all([
+  const [teams, picks, settings, locks, league] = await Promise.all([
     prisma.team.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     prisma.draftPick.findMany({
       where: { playerId: null, forfeitedAt: null }, // used and forfeited picks can't be traded
@@ -73,6 +75,7 @@ export async function loadBuilderData(viewer: Viewer | null, opts: { counterTrad
     }),
     prisma.leagueSettings.findUnique({ where: { id: 1 } }),
     lockView(viewer, now, counter?.id),
+    loadLeagueState(),
   ]);
   const players = await loadPlayerRows({ rostered: true }, locks, now);
 
@@ -90,7 +93,7 @@ export async function loadBuilderData(viewer: Viewer | null, opts: { counterTrad
       pendingTradeId: locks.pickLink.get(k.id) ?? null,
     })),
     settings: movesSettings(settings),
-    deadlinePassed: Boolean(settings?.tradeDeadline && now > settings.tradeDeadline),
+    deadlinePassed: deadlinePassed(league, now),
     counter: counter
       ? {
           tradeId: counter.id,

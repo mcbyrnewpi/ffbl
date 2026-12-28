@@ -218,6 +218,7 @@ Prerequisites:
 | 5 | `DATABASE_URL="<prod-direct-url>" npm run db:sync-mlb` |
 | 6 | Verify, using the checks in step 4 of the migration test run |
 | 6b | If production is a **fresh** database, carry over hand-entered content (see below). Then run Commissioner Center → Data Sync → **Run Global Update**, which marks retired players (a fresh database has none) |
+| 6c | Give the league its active season: `DATABASE_URL="<prod-direct-url>" npx tsx scripts/backfill-active-season.ts --dry-run --allow-remote-target`, check the season and phase it prints (pass `--season=` and `--phase=` if the default, last finished season + 1 in the offseason, is wrong), then run it without `--dry-run` |
 | 7 | Clear any leftover trade locks: `UPDATE "Player" SET "isTradeLocked" = false; UPDATE "DraftPick" SET "isTradeLocked" = false;` (there are no pending trades on day one) |
 | 8 | Merge to `main` and push. Code deploys only after the data is in place |
 | 9 | Run the smoke tests on the production domain |

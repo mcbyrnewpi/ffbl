@@ -205,9 +205,16 @@ Every modern roster change is one `Transaction` row, written through `logTransac
 
 Writers: `movePlayer` (roster moves and MLB links), the trade engine (traded assets, corresponding moves, placements), the commissioner's player sync (retirements), and the draft service (picks). Rows written before these columns existed have them all null.
 
+### The league's year (seasons and phases)
+
+- The league is always *in* a season: `LeagueSettings.activeSeason`, pointing at a `Season` row. A season's draft comes before its regular season, so the 2027 season holds the 2027 draft.
+- That row carries the season's **phase** (`OFFSEASON` → `POST_COMPLIANCE` → `REGULAR_SEASON`), its compliance date and trade deadline, and when it started and ended. Only the active season's phase matters. The commissioner moves it on with buttons; nothing changes on a date.
+- Read it all through `server/season` (`loadLeagueState()`): the active season, phase, draft year (the active season), default standings year (last season's until this one starts), trade deadline, and the two commissioner switches, Draft open and Enforce roster limits, which stay switches. `/api/settings` returns the same fields.
+- `LeagueSettings.currentSeason` and `LeagueSettings.tradeDeadline` are the old way (current season = the one just finished, draft = current + 1). They're read only as a fallback until `scripts/backfill-active-season.ts` has run, then they'll be dropped.
+
 ### Draft
 
-- The draft year is derived, not set: it is `currentSeason + 1`.
+- The draft year is the active season (see above).
 - The number of rounds is `LeagueSettings.draftRounds` (default 5), used when picks are generated. Each team has one pick per round per draft, enforced by a unique rule on `DraftPick` (year, round, original owner), so generating picks again only adds what's missing. After the lottery the commissioner drags the team order, and `pickNumber = (round − 1) × teams + slot`, keyed on each pick's original owner. Picks can be traded like players.
 - **Making a pick** (`server/draft/service.ts`, `POST /api/draft/make-pick`). It runs inside the trade lock, so a pick and a trade involving it are handled in turn, and a pick traded while it's on the clock belongs to its new team by the time it's used. Rules:
   - a team's managers, co-managers included, use their own pick, only when the draft is open and the pick is on the clock: the earliest unused pick by `pickNumber` (`server/draft/clock.ts`). There is no clock until every pick has a number;
@@ -305,6 +312,7 @@ new-ffbl/src/server/
   transactions/  logTransaction: the one writer of the Transaction log
   trades/        schemas, escrow and lock logic (pure), propose/approve/decline engine, AI TradeContext
   draft/         the pick clock (pure) + makePick/undoPick service
+  season/        league state: active season, phase, draft year, trade deadline (state.ts pure, load.ts reads)
   ai/            model config, run log, trade verdict and personas
   legacy/        legacy → modern mapping
 ```

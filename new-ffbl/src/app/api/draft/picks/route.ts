@@ -1,14 +1,14 @@
 // src/app/api/draft/picks/route.ts
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { loadLeagueState } from '@/server/season/load';
 
 export async function GET(req: Request) {
 
   try {
     // 1. Determine the target draft year
-    const settings = await prisma.leagueSettings.findUnique({ where: { id: 1 } });
-    const currentSeason = settings?.currentSeason || new Date().getFullYear();
-    const targetDraftYear = currentSeason + 1;
+    const league = await loadLeagueState();
+    const targetDraftYear = league.draftYear;
 
     // 2. Fetch all picks for that year, sorted by pickNumber
     const draftPicks = await prisma.draftPick.findMany({
@@ -40,7 +40,7 @@ export async function GET(req: Request) {
 
     return NextResponse.json({ 
       targetDraftYear, 
-      isDraftOpen: settings?.isDraftOpen || false,
+      isDraftOpen: league.draftOpen,
       draftPicks 
     });
   } catch (error: any) {

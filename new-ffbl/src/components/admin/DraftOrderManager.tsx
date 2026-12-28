@@ -76,10 +76,9 @@ export default function DraftOrderManager() {
       try {
         const settingsRes = await fetch("/api/settings");
         const settingsData = await settingsRes.json();
-        const activeYear = settingsData.currentSeason || new Date().getFullYear();
-        
-        setStandingsYear(activeYear);
-        setTargetDraftYear(activeYear + 1);
+        // The draft is ordered from the last finished season's standings (server/season/state.ts).
+        setStandingsYear(settingsData.standingsYear);
+        setTargetDraftYear(settingsData.draftYear);
 
         const standingsRes = await fetch("/api/admin/standings");
         const standingsData = await standingsRes.json();

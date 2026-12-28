@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
 import { HttpError } from '@/server/http';
-import { makeLeagueSettings, makeManager, makePick, makePlayer, makeProspect, makeTeam } from '@/server/test/factories';
+import { makeLeagueSettings, makeManager, makePick, makePlayer, makeProspect, makeTeam, makeSeason } from '@/server/test/factories';
 import { approveTrade, declineTrade, proposeTrade, updateMoves, type Actor } from './engine';
 import { expireStaleTrades } from './transaction';
 
@@ -92,6 +92,12 @@ describe('proposeTrade', () => {
 
   it('refuses after the trade deadline', async () => {
     await makeLeagueSettings({ tradeDeadline: new Date(Date.now() - 1000) });
+    await rejects(proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B)] }), 403);
+  });
+
+  it("refuses after the active season's trade deadline (5b)", async () => {
+    await makeSeason(2027, { tradeDeadline: new Date(Date.now() - 1000) });
+    await makeLeagueSettings({ activeSeason: 2027 });
     await rejects(proposeTrade(A, { initiatingTeamId: A.teamId, assets: [swap(A, pA, B)] }), 403);
   });
 });

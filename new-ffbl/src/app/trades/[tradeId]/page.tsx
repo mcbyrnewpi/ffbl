@@ -17,6 +17,8 @@ import { heldLine, heldView, movesDue } from '@/server/trades/held-view';
 import { loadAcceptMoves } from '@/server/trades/accept-moves';
 import { canSeeTradeNote, loadTradeNote } from '@/server/trades/note';
 import { cancelNotice } from '@/lib/cancel-notice';
+import { loadLeagueState } from '@/server/season/load';
+import { deadlinePassed } from '@/server/season/state';
 
 export default async function TradeDetailsPage({ params }: { params: Promise<{ tradeId: string }> }) {
   const resolvedParams = await params;
@@ -79,8 +81,8 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
 
   // Every team approved but it's waiting on a team's moves: the stuck team sees why, live.
   const hold = heldView(status, trade.approvals, teamDictionary, myTeamId);
-  const settings = await prisma.leagueSettings.findUnique({ where: { id: 1 } });
-  const movesBy = hold.ownStuck ? movesDue(trade.expiresAt, settings?.tradeDeadline ?? null) : null;
+  const league = await loadLeagueState();
+  const movesBy = hold.ownStuck ? movesDue(trade.expiresAt, league.tradeDeadline) : null;
   const ownProblem = hold.ownStuck
     ? ((await stuckTeams(prisma, trade, now)).find((t) => t.teamId === myTeamId)?.problem ?? null)
     : null;
@@ -111,7 +113,7 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
   const acceptMoves = await loadAcceptMoves(viewer, trade.id, now);
   const actBlocked = !viewer?.isPrimaryManager
     ? "Only your team's primary manager can respond to trades."
-    : settings?.tradeDeadline && now > settings.tradeDeadline
+    : deadlinePassed(league, now)
       ? 'The trade deadline has passed, so this trade can no longer be approved.'
       : null;
 

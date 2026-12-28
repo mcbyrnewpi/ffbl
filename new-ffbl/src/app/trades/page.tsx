@@ -10,6 +10,8 @@ import PageContainer from '@/components/layout/PageContainer';
 import PageHeader from '@/components/layout/PageHeader';
 import { expireTradesAfterResponse } from '@/server/trades/expire-after';
 import { etMoment, expiryText } from '@/server/trades/expiry';
+import { loadLeagueState } from '@/server/season/load';
+import { deadlinePassed } from '@/server/season/state';
 
 export default async function TradesDashboard() {
   expireTradesAfterResponse();
@@ -69,16 +71,14 @@ export default async function TradesDashboard() {
     take: 20
   });
 
-  const settings = await prisma.leagueSettings.findUnique({ where: { id: 1 } });
-  
-  // Determine if the trade deadline has passed
-  const isDeadlinePassed = settings?.tradeDeadline ? now > settings.tradeDeadline : false;
+  const league = await loadLeagueState();
+  const isDeadlinePassed = deadlinePassed(league, now);
 
   // A held trade lists who it's waiting on; the stuck team opens it to see why and update.
   const heldProps = (trade: (typeof pendingTrades)[number]) => {
     const names = Object.fromEntries(trade.assets.flatMap((a) => [[a.fromTeamId, a.fromTeam.name], [a.toTeamId, a.toTeam.name]]));
     const hold = heldView('PENDING', trade.approvals, names, myTeamId);
-    const due = hold.ownStuck ? movesDue(trade.expiresAt, settings?.tradeDeadline ?? null) : null;
+    const due = hold.ownStuck ? movesDue(trade.expiresAt, league.tradeDeadline) : null;
     return { held: hold.held, waitingOn: hold.waitingOn, ownStuck: hold.ownStuck, movesBy: due && etMoment(due) };
   };
 

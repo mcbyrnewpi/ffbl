@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { TradeHeldEmail } from '@/emails/TradeHeldEmail';
 import type { ApproveResult } from './engine';
 import { heldTradeNotice } from './held-notice';
+import { loadLeagueState } from '@/server/season/load';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -16,7 +17,7 @@ export async function emailHeldTrade(tradeId: string, result: ApproveResult) {
       where: { id: tradeId },
       select: { approvals: { select: { teamId: true, team: { select: { name: true } } } } },
     });
-    const settings = await prisma.leagueSettings.findUnique({ where: { id: 1 }, select: { tradeDeadline: true } });
+    const { tradeDeadline } = await loadLeagueState();
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
 
     for (const team of alerted) {
@@ -35,7 +36,7 @@ export async function emailHeldTrade(tradeId: string, result: ApproveResult) {
         partnerNames: trade.approvals.filter((a) => a.teamId !== team.teamId).map((a) => a.team.name),
         problem: team.problem,
         expiresAt: result.expiresAt ?? null,
-        deadline: settings?.tradeDeadline ?? null,
+        deadline: tradeDeadline,
       });
       await resend.emails.send({
         from: process.env.EMAIL_FROM || 'FFBL Commissioner <onboarding@resend.dev>',

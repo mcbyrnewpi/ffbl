@@ -70,10 +70,10 @@ export default function LeagueSettingsManager() {
         <div className="p-6">
           <div className="flex flex-col sm:flex-row sm:items-center gap-4">
             <div className="flex-1 max-w-xs">
-              <label className="block text-[10px] font-black uppercase text-slate-400 tracking-widest mb-1.5">Set Current Year</label>
+              <label className="block text-[10px] font-black uppercase text-slate-400 tracking-widest mb-1.5">Active season</label>
               <select 
-                value={settings?.currentSeason || new Date().getFullYear()}
-                onChange={(e) => setSettings({...settings, currentSeason: parseInt(e.target.value)})}
+                value={settings?.activeSeason || new Date().getFullYear()}
+                onChange={(e) => setSettings({...settings, activeSeason: parseInt(e.target.value)})}
                 className="w-full p-3 bg-white border border-slate-200 rounded-xl text-slate-900 font-bold focus:ring-2 focus:ring-blue-500 outline-none shadow-sm cursor-pointer"
               >
                 {[2024, 2025, 2026, 2027, 2028, 2029, 2030].map(year => (
@@ -82,7 +82,7 @@ export default function LeagueSettingsManager() {
               </select>
             </div>
             <div className="bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium p-4 rounded-xl flex-1">
-              <strong>Heads up:</strong> Changing this dropdown instantly rolls the league over to the selected year once saved.
+              <strong>Heads up:</strong> A season includes its draft, so the 2027 season holds the 2027 draft. Changing this rolls the league over once saved.
             </div>
           </div>
           <div className="mt-4 pt-4 border-t border-slate-100 max-w-xs">

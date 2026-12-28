@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getServerSession } from "next-auth";
 import { authOptions } from '@/server/auth-options';
+import { ensureSeason, loadLeagueState } from '@/server/season/load';
 
 export async function GET() {
   try {
@@ -27,7 +28,15 @@ export async function GET() {
       });
     }
 
-    return NextResponse.json(settings, { status: 200 });
+    // League state comes from the active season (server/season/state.ts). The old columns stay
+    // out of the response so nothing reads them by mistake.
+    const league = await loadLeagueState();
+    const { currentSeason: _currentSeason, ...rest } = settings;
+    void _currentSeason;
+    return NextResponse.json(
+      { ...rest, activeSeason: league.activeSeason, phase: league.phase, draftYear: league.draftYear, standingsYear: league.standingsYear, tradeDeadline: league.tradeDeadline },
+      { status: 200 },
+    );
   } catch (error) {
     console.error("Error fetching league settings:", error);
     return NextResponse.json(
@@ -53,13 +62,24 @@ export async function PATCH(request: Request) {
     // This allows partial updates (like just hitting "Start Draft") without overriding roster limits to NaN.
     const updateData: any = {};
 
+    // The trade deadline belongs to the active season. Before the 5b.1 backfill there's no active
+    // season yet, so it still goes to the old column.
+    const current = await prisma.leagueSettings.findUnique({ where: { id: 1 }, select: { activeSeason: true } });
+    if (body.activeSeason !== undefined) {
+      const year = parseInt(body.activeSeason);
+      if (!(year >= 2000 && year <= 2100)) return NextResponse.json({ error: "Choose a season year." }, { status: 400 });
+      await ensureSeason(prisma, year);
+      updateData.activeSeason = year;
+    }
+    const seasonYear = updateData.activeSeason ?? current?.activeSeason ?? null;
     if (body.tradeDeadline !== undefined) {
-      updateData.tradeDeadline = body.tradeDeadline ? new Date(body.tradeDeadline) : null;
+      const deadline = body.tradeDeadline ? new Date(body.tradeDeadline) : null;
+      if (seasonYear === null) updateData.tradeDeadline = deadline;
+      else await prisma.season.update({ where: { year: seasonYear }, data: { tradeDeadline: deadline } });
     }
     
     if (body.enforceRosterLimits !== undefined) updateData.enforceRosterLimits = Boolean(body.enforceRosterLimits);
     if (body.isDraftOpen !== undefined) updateData.isDraftOpen = Boolean(body.isDraftOpen);
-    if (body.currentSeason !== undefined) updateData.currentSeason = parseInt(body.currentSeason);
     if (body.draftRounds !== undefined) {
       const rounds = parseInt(body.draftRounds);
       if (!(rounds >= 1 && rounds <= 20)) return NextResponse.json({ error: "Draft rounds must be between 1 and 20." }, { status: 400 });

@@ -2,19 +2,21 @@ import { prisma } from '@/lib/prisma';
 import DraftPicksTable from "@/components/teams/DraftPicksTable";
 import { getViewer, isCommish } from '@/server/auth';
 import { withPickTradeLocks } from '@/server/trades/lock-view';
+import { loadLeagueState } from '@/server/season/load';
+import { deadlinePassed } from '@/server/season/state';
 
 export default async function DraftCapitalPage({ params }: { params: Promise<{ teamId: string }> }) {
   const { teamId } = await params;
   const viewer = await getViewer();
 
   // Fetch all draft picks currently owned by this team
-  const [picks, settings] = await Promise.all([
+  const [picks, league] = await Promise.all([
     prisma.draftPick.findMany({
       where: { currentOwnerId: teamId },
       include: { originalOwner: { select: { name: true } } },
       orderBy: [{ year: 'asc' }, { round: 'asc' }],
     }),
-    prisma.leagueSettings.findUnique({ where: { id: 1 }, select: { tradeDeadline: true } }),
+    loadLeagueState(),
   ]);
   const now = new Date();
 
@@ -34,7 +36,7 @@ export default async function DraftCapitalPage({ params }: { params: Promise<{ t
       <DraftPicksTable
         picks={await withPickTradeLocks(picks, viewer, now)}
         viewerTeamId={viewer?.teamId ?? null}
-        deadlinePassed={Boolean(settings?.tradeDeadline && now > settings.tradeDeadline)}
+        deadlinePassed={deadlinePassed(league, now)}
         isCommish={isCommish(viewer)}
       />
       

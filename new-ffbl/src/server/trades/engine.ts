@@ -24,6 +24,8 @@ import {
 } from './schemas';
 import { tradeTransaction } from './transaction';
 import { logTransaction } from '@/server/transactions/log';
+import { loadLeagueState } from '@/server/season/load';
+import { deadlinePassed } from '@/server/season/state';
 
 /** Who is acting: the signed-in user and their team (routes check primary-manager status). */
 export type Actor = { userId: string; teamId: string };
@@ -73,8 +75,7 @@ async function actorName(tx: Prisma.TransactionClient, userId: string) {
 }
 
 async function assertBeforeDeadline(tx: Prisma.TransactionClient, now: Date, message: string) {
-  const settings = await tx.leagueSettings.findUnique({ where: { id: 1 }, select: { tradeDeadline: true } });
-  if (settings?.tradeDeadline && now > settings.tradeDeadline) throw forbidden(message);
+  if (deadlinePassed(await loadLeagueState(tx), now)) throw forbidden(message);
 }
 
 /** Once every team has approved, no one backs out (owner, 2026-12-21). */

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/server/auth-options';
+import { ensureSeason } from '@/server/season/load';
 
 export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
@@ -18,19 +19,7 @@ export async function POST(req: Request) {
     if (!targetYear) return NextResponse.json({ error: 'Year is required' }, { status: 400 });
 
     // 1. Maintain Relational Integrity: Ensure the Season record exists
-    await prisma.season.upsert({
-      where: { year: targetYear },
-      update: {},
-      create: {
-        year: targetYear,
-        ffblChampion: 'TBD',
-        playoffMvp: 'TBD',
-        regularSeasonBest: 'TBD',
-        mlbMvp: 'TBD',
-        mlbCyYoung: 'TBD',
-        mlbRoy: 'TBD',
-      },
-    });
+    await ensureSeason(prisma, targetYear);
 
     // 2. Fetch all teams
     const teams = await prisma.team.findMany({ select: { id: true } });

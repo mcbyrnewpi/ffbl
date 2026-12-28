@@ -1,13 +1,14 @@
 // src/components/dashboard/StandingsWidget.tsx
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
+import { loadLeagueState } from '@/server/season/load';
 
 export default async function StandingsWidget() {
-  const settings = await prisma.leagueSettings.findUnique({ where: { id: 1 } });
-  const currentSeason = settings?.currentSeason || new Date().getFullYear();
+  // Last season's standings until this one starts (server/season/state.ts).
+  const year = (await loadLeagueState()).standingsYear;
 
   const standingsData = await prisma.seasonStanding.findMany({
-    where: { year: currentSeason },
+    where: { year },
     orderBy: { rank: 'asc' }, 
   });
 
@@ -23,14 +24,14 @@ export default async function StandingsWidget() {
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col h-full">
       <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
-        <h2 className="font-black text-slate-900 uppercase tracking-tight">{currentSeason} Standings</h2>
+        <h2 className="font-black text-slate-900 uppercase tracking-tight">{year} Standings</h2>
         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest bg-white border border-slate-200 px-2 py-1 rounded">Live</span>
       </div>
       
       <div className="p-0">
         {sortedDivisions.length === 0 ? (
           <div className="p-8 text-center text-slate-400 text-sm font-bold italic">
-            No standings recorded for {currentSeason}.
+            No standings recorded for {year}.
           </div>
         ) : (
           sortedDivisions.map((division, idx) => {

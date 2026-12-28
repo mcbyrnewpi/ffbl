@@ -2,23 +2,17 @@
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import { Timer, ArrowRight } from 'lucide-react';
+import { loadLeagueState } from '@/server/season/load';
+import { clockState } from '@/server/draft/clock';
 
 export default async function DraftStatusWidget() {
-  const settings = await prisma.leagueSettings.findUnique({ where: { id: 1 } });
-  
-  if (!settings?.isDraftOpen) return null;
+  const league = await loadLeagueState();
+  if (!league.draftOpen) return null;
 
-  const onTheClock = await prisma.draftPick.findFirst({
-    where: { playerId: null },
-    orderBy: [
-      { year: 'asc' },
-      { round: 'asc' },
-      { pickNumber: 'asc' }
-    ],
-    include: { currentOwner: true }
-  });
-
-  if (!onTheClock) return null;
+  // The same clock as the Draft Room: this draft's earliest open pick, skipping forfeited ones.
+  const clock = clockState(await prisma.draftPick.findMany({ where: { year: league.draftYear }, include: { currentOwner: true } }));
+  if (clock.kind !== 'on') return null;
+  const onTheClock = clock.pick;
 
   return (
     <div className="bg-blue-600 rounded-xl shadow-md overflow-hidden flex flex-col md:flex-row items-center justify-between mb-8 text-white relative animate-in fade-in slide-in-from-top-4 w-full">
