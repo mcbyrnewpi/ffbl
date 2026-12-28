@@ -815,6 +815,9 @@ model LeagueSettings {
   // Players a team may carry at the compliance date, counting everyone but retired players and the
   // team's Hall of Famers (server/season/compliance.ts).
   offseasonRosterCap Int @default(40)
+  // How many drafts past the active season's own have picks, so teams can trade them. End season
+  // creates any that are missing (server/season/picks.ts).
+  futureDraftYears Int @default(1)
 
   updatedAt DateTime @updatedAt
 }

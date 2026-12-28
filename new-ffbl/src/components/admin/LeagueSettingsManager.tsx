@@ -104,6 +104,19 @@ export default function LeagueSettingsManager() {
             />
             <p className="text-xs text-slate-500 mt-1.5">Used when draft picks are generated. Generating again adds any missing rounds; it never removes picks.</p>
           </div>
+          <div className="mt-4 pt-4 border-t border-slate-100 max-w-xs">
+            <label htmlFor="futureDraftYears" className="block text-xs font-bold text-slate-600 mb-1.5">Future drafts with picks</label>
+            <input
+              id="futureDraftYears"
+              type="number"
+              min={0}
+              max={5}
+              value={settings?.futureDraftYears ?? 1}
+              onChange={(e) => setSettings({ ...settings, futureDraftYears: parseInt(e.target.value) })}
+              className="w-24 h-11 px-3 border border-slate-200 rounded-lg text-slate-900 font-bold bg-white focus:ring-2 focus:ring-blue-500 outline-none shadow-sm"
+            />
+            <p className="text-xs text-slate-500 mt-1.5">Drafts after this season&apos;s that teams can trade picks in. End season creates them.</p>
+          </div>
         </div>
       </div>
 

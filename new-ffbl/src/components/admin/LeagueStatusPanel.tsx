@@ -3,17 +3,20 @@
 'use client';
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { AlertTriangle, CalendarClock, CheckCircle2, Loader2, Lock, Mail, Ruler } from 'lucide-react';
+import { AlertTriangle, CalendarCheck, CalendarClock, CalendarX, CheckCircle2, Loader2, Lock, Mail, Ruler } from 'lucide-react';
 import type { LeagueState } from '@/server/season/state';
-import type { ComplianceReport } from '@/server/season/phase';
+import type { ComplianceReport, EndSeasonChecklist, StartSeasonChecklist } from '@/server/season/phase';
 import type { OverLimitTeam } from '@/server/season/limits';
 
 type Status = {
   state: Omit<LeagueState, 'tradeDeadline' | 'complianceDate'> & { tradeDeadline: string | null; complianceDate: string | null };
   report: ComplianceReport;
   overLimit: OverLimitTeam[];
+  startChecklist: StartSeasonChecklist | null;
+  endChecklist: EndSeasonChecklist | null;
 };
-type Confirming = 'compliance' | 'limitsOn' | 'limitsOff' | null;
+type Confirming = 'compliance' | 'limitsOn' | 'limitsOff' | 'start' | 'end' | null;
+type Point = string | false | { text: string; ok: boolean };
 
 const PHASE_LABEL: Record<string, string> = {
   OFFSEASON: 'Offseason',
@@ -30,6 +33,8 @@ export default function LeagueStatusPanel() {
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [sendEmail, setSendEmail] = useState(false);
+  // Start season turns limits on and End season turns them off, unless the commissioner unticks it.
+  const [flipLimits, setFlipLimits] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -64,6 +69,7 @@ export default function LeagueStatusPanel() {
   const ask = (which: Confirming) => {
     setConfirming(which);
     setSendEmail(false);
+    setFlipLimits(true);
     setNotice(null);
     setError(null);
   };
@@ -84,6 +90,17 @@ export default function LeagueStatusPanel() {
     if (data) await done(enforce ? (sendEmail ? `Roster limits are on. Emailed ${teamsText(data.emailed)}.` : 'Roster limits are on.') : 'Roster limits are off.');
   };
 
+  const startSeason = async () => {
+    const turnLimitsOn = flipLimits && !status?.state.limitsEnforced;
+    const data = await post('/api/season/start', { turnLimitsOn, emailOverLimit: turnLimitsOn && sendEmail });
+    if (data) await done(turnLimitsOn && sendEmail ? `The season has started. Emailed ${teamsText(data.emailed)}.` : 'The season has started.');
+  };
+
+  const endSeason = async () => {
+    const data = await post('/api/season/end', { turnLimitsOff: flipLimits && Boolean(status?.state.limitsEnforced) });
+    if (data) await done('The season has ended.');
+  };
+
   const email = async (url: string) => {
     const data = await post(url);
     if (data) setNotice(`Emailed ${teamsText(data.emailed)}.`);
@@ -102,6 +119,9 @@ export default function LeagueStatusPanel() {
   const retired = report.rows.flatMap((r) => r.retiredRostered.map((name) => `${name} (${r.teamName})`));
   const shown = showAll ? report.rows : overCap;
   const theirManagers = (n: number) => `Email ${n === 1 ? 'that team’s' : 'those teams’'} managers`;
+  const start = status.startChecklist;
+  const end = status.endChecklist;
+  const turningLimitsOn = flipLimits && !state.limitsEnforced;
 
   return (
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="league-status">
@@ -237,11 +257,80 @@ export default function LeagueStatusPanel() {
           />
         )}
 
+        {confirming === 'start' && start && (
+          <Confirm
+            title={`Start the ${state.activeSeason} season?`}
+            points={[
+              start.draft.kind === 'complete'
+                ? { ok: true, text: `The ${state.draftYear} draft is complete.` }
+                : start.draft.kind === 'open'
+                  ? { ok: false, text: `The ${state.draftYear} draft isn’t finished: ${start.draft.picksLeft} ${start.draft.picksLeft === 1 ? 'pick' : 'picks'} left.` }
+                  : { ok: false, text: `The ${state.draftYear} draft order isn’t set.` },
+              start.awaitingPlacement.length === 0
+                ? { ok: true, text: 'Every drafted player is placed.' }
+                : { ok: false, text: `${playersAwait(start.awaitingPlacement)} placement: ${start.awaitingPlacement.map((t) => `${t.teamName} ${t.count}`).join(', ')}.` },
+              (state.limitsEnforced || turningLimitsOn) &&
+                (start.overLimit.length === 0
+                  ? { ok: true, text: 'Every team is within its limits.' }
+                  : { ok: false, text: `${teamsWould(start.overLimit.length)} be over a limit: ${start.overLimit.map((t) => t.teamName).join(', ')}.` }),
+              'Closes the draft. It goes on the League Wire.',
+            ]}
+            toggles={state.limitsEnforced ? [] : [{ label: 'Turn roster limits on', checked: flipLimits, onChange: setFlipLimits }]}
+            emailLabel={turningLimitsOn && start.overLimit.length > 0 ? theirManagers(start.overLimit.length) : null}
+            sendEmail={sendEmail}
+            setSendEmail={setSendEmail}
+            action="Start season"
+            icon={<CalendarCheck size={16} aria-hidden />}
+            busy={busy}
+            onConfirm={startSeason}
+            onCancel={() => setConfirming(null)}
+          />
+        )}
+        {confirming === 'end' && end && (
+          <Confirm
+            title={`End the ${end.year} season?`}
+            points={[
+              end.champion ? { ok: true, text: `Champion: ${end.champion}.` } : { ok: false, text: `No champion entered for ${end.year} yet.` },
+              end.standingsEntered >= end.teams
+                ? { ok: true, text: `Final standings entered for all ${end.teams} teams.` }
+                : { ok: false, text: `Final standings entered for ${end.standingsEntered} of ${end.teams} teams.` },
+              `Makes ${end.nextYear} the active season, in its offseason, and creates any missing picks for the ${joinYears(end.pickYears)} drafts.`,
+              'It goes on the League Wire.',
+            ]}
+            toggles={state.limitsEnforced ? [{ label: 'Turn roster limits off for the offseason', checked: flipLimits, onChange: setFlipLimits }] : []}
+            emailLabel={null}
+            sendEmail={false}
+            setSendEmail={setSendEmail}
+            action="End season"
+            icon={<CalendarX size={16} aria-hidden />}
+            busy={busy}
+            onConfirm={endSeason}
+            onCancel={() => setConfirming(null)}
+          />
+        )}
+
+        {confirming === null && start?.draft.kind === 'complete' && (
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+            <CheckCircle2 size={16} className="shrink-0 text-emerald-600" aria-hidden />
+            The {state.draftYear} draft is complete. Start the season when you’re ready.
+          </p>
+        )}
+
         {confirming === null && (
           <div className="flex flex-wrap gap-2">
             {state.phase === 'OFFSEASON' && (
               <PrimaryButton onClick={() => ask('compliance')} icon={<Lock size={16} aria-hidden />}>
                 Start compliance
+              </PrimaryButton>
+            )}
+            {state.phase === 'POST_COMPLIANCE' && (
+              <PrimaryButton onClick={() => ask('start')} icon={<CalendarCheck size={16} aria-hidden />}>
+                Start season
+              </PrimaryButton>
+            )}
+            {state.phase === 'REGULAR_SEASON' && (
+              <PrimaryButton onClick={() => ask('end')} icon={<CalendarX size={16} aria-hidden />}>
+                End season
               </PrimaryButton>
             )}
             <SecondaryButton onClick={() => ask(state.limitsEnforced ? 'limitsOff' : 'limitsOn')} icon={<Ruler size={16} aria-hidden />} busy={false}>
@@ -272,6 +361,12 @@ async function fetchStatus() {
 const teamsText = (n: number) => `${n} ${n === 1 ? 'team' : 'teams'}`;
 const teamsAre = (n: number) => `${n} ${n === 1 ? 'team is' : 'teams are'}`;
 const teamsWould = (n: number) => `${n} ${n === 1 ? 'team would' : 'teams would'}`;
+const playersAwait = (teams: { count: number }[]) => {
+  const n = teams.reduce((sum, t) => sum + t.count, 0);
+  return `${n} drafted ${n === 1 ? 'player awaits' : 'players await'}`;
+};
+/** "2028 and 2029", "2028, 2029, and 2030". */
+const joinYears = (years: number[]) => (years.length <= 2 ? years.join(' and ') : `${years.slice(0, -1).join(', ')}, and ${years[years.length - 1]}`);
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
@@ -293,7 +388,8 @@ function Summary({ ok, children }: { ok: boolean; children: ReactNode }) {
 
 function Confirm(props: {
   title: string;
-  points: (string | false)[];
+  points: Point[];
+  toggles?: { label: string; checked: boolean; onChange: (v: boolean) => void }[];
   emailLabel: string | null;
   sendEmail: boolean;
   setSendEmail: (v: boolean) => void;
@@ -306,11 +402,36 @@ function Confirm(props: {
   return (
     <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
       <p className="text-sm font-bold text-amber-950">{props.title}</p>
-      <ul className="list-disc space-y-1 pl-5 text-sm text-amber-950">
-        {props.points.filter(Boolean).map((p) => (
-          <li key={p as string}>{p}</li>
-        ))}
+      <ul className="space-y-1.5 text-sm text-amber-950">
+        {props.points
+          .filter((p): p is Exclude<Point, false> => Boolean(p))
+          .map((p) => {
+            const text = typeof p === 'string' ? p : p.text;
+            const Icon = typeof p === 'string' ? null : p.ok ? CheckCircle2 : AlertTriangle;
+            return (
+              <li key={text} className="flex gap-1.5">
+                {Icon ? (
+                  <Icon
+                    size={16}
+                    className={`mt-0.5 shrink-0 ${typeof p !== 'string' && p.ok ? 'text-emerald-700' : 'text-amber-700'}`}
+                    aria-label={typeof p !== 'string' && p.ok ? 'Done' : 'Check'}
+                  />
+                ) : (
+                  <span className="w-4 shrink-0 text-center" aria-hidden>
+                    •
+                  </span>
+                )}
+                <span>{text}</span>
+              </li>
+            );
+          })}
       </ul>
+      {props.toggles?.map((t) => (
+        <label key={t.label} className="flex min-h-10 cursor-pointer items-center gap-2 text-sm font-semibold text-amber-950">
+          <input type="checkbox" checked={t.checked} onChange={(e) => t.onChange(e.target.checked)} className="h-5 w-5 rounded border-slate-300" />
+          {t.label}
+        </label>
+      ))}
       {props.emailLabel && (
         <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm text-amber-950">
           <input type="checkbox" checked={props.sendEmail} onChange={(e) => props.setSendEmail(e.target.checked)} className="h-5 w-5 rounded border-slate-300" />

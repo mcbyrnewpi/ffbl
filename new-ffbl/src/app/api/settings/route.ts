@@ -92,6 +92,12 @@ export async function PATCH(request: Request) {
       updateData.offseasonRosterCap = cap;
     }
 
+    if (body.futureDraftYears !== undefined) {
+      const years = parseInt(body.futureDraftYears);
+      if (!(years >= 0 && years <= 5)) return NextResponse.json({ error: "Future draft years must be between 0 and 5." }, { status: 400 });
+      updateData.futureDraftYears = years;
+    }
+
     // Roster Limits
     if (body.mlbLimit !== undefined) updateData.mlbLimit = parseInt(body.mlbLimit);
     if (body.aaaLimit !== undefined) updateData.aaaLimit = parseInt(body.aaaLimit);

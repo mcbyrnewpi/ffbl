@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/server/auth-options';
-import { ensureSeason } from '@/server/season/load';
+import { generatePicks } from '@/server/season/picks';
 
 export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
@@ -18,32 +18,11 @@ export async function POST(req: Request) {
     const targetYear = parseInt(year);
     if (!targetYear) return NextResponse.json({ error: 'Year is required' }, { status: 400 });
 
-    // 1. Maintain Relational Integrity: Ensure the Season record exists
-    await ensureSeason(prisma, targetYear);
-
-    // 2. Fetch all teams
-    const teams = await prisma.team.findMany({ select: { id: true } });
-
-    // 3. One pick per team per round. The unique rule on DraftPick makes re-running this
-    // add only what's missing (PLAN DB4).
-    const settings = await prisma.leagueSettings.findUnique({ where: { id: 1 }, select: { draftRounds: true } });
-    const rounds = Array.from({ length: settings?.draftRounds ?? 5 }, (_, i) => i + 1);
-    const picksToCreate = teams.flatMap((team) => 
-      rounds.map((round) => ({
-        year: targetYear,
-        round,
-        originalOwnerId: team.id,
-        currentOwnerId: team.id,
-      }))
-    );
-
-    const createdPicks = await prisma.draftPick.createMany({
-      data: picksToCreate,
-      skipDuplicates: true,
-    });
+    // The same generator End season uses (server/season/picks.ts): adds only what's missing.
+    const created = await generatePicks(prisma, targetYear);
 
     return NextResponse.json({ 
-      message: `Generated ${createdPicks.count} picks for ${targetYear}.` 
+      message: `Generated ${created} picks for ${targetYear}.` 
     });
 
   } catch (error: any) {
