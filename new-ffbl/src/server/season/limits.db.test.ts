@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma';
 import type { Viewer } from '@/server/auth';
 import { makeLeagueSettings, makeManager, makePlayer, makeTeam, makeUser } from '@/server/test/factories';
 import { loadOverLimitTeams, setLimitsEnforced, teamLimitProblems } from './limits';
-import { managerEmails } from './team-email';
+import { managerCounts, managerEmails } from './team-email';
 
 const commish = async (): Promise<Viewer> => ({ id: (await makeUser({ role: 'COMMISH' })).id, role: 'COMMISH', teamId: null, isPrimaryManager: false });
 
@@ -75,5 +75,15 @@ describe('managerEmails', () => {
     expect(emails.get(over.id)?.sort()).toEqual([primary.email, co.email].sort());
     expect(emails.has(fine.id)).toBe(false);
     expect((await managerEmails([fine.id])).get(fine.id)).toEqual([other.email]);
+  });
+});
+
+describe('managerCounts', () => {
+  it('counts the managers an email would reach, by team, with 0 for a team with none', async () => {
+    const { over, fine } = await league();
+    await makeManager(over.id);
+    await makeManager(over.id, { isPrimaryManager: false });
+    await makeManager(over.id, { email: null });
+    expect(await managerCounts([over.id, fine.id])).toEqual({ [over.id]: 2, [fine.id]: 0 });
   });
 });

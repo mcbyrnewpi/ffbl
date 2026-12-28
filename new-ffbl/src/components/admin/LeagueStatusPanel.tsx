@@ -7,6 +7,7 @@ import { AlertTriangle, CalendarCheck, CalendarClock, CalendarX, CheckCircle2, L
 import type { LeagueState } from '@/server/season/state';
 import type { ComplianceReport, EndSeasonChecklist, StartSeasonChecklist } from '@/server/season/phase';
 import type { OverLimitTeam } from '@/server/season/limits';
+import { overCapNotice, overLimitNotice, type Notice } from '@/server/season/notices';
 
 type Status = {
   state: Omit<LeagueState, 'tradeDeadline' | 'complianceDate'> & { tradeDeadline: string | null; complianceDate: string | null };
@@ -14,8 +15,10 @@ type Status = {
   overLimit: OverLimitTeam[];
   startChecklist: StartSeasonChecklist | null;
   endChecklist: EndSeasonChecklist | null;
+  /** Managers with an email address, by team, for the teams an email would go to. */
+  managers: Record<string, number>;
 };
-type Confirming = 'compliance' | 'limitsOn' | 'limitsOff' | 'start' | 'end' | null;
+type Confirming = 'compliance' | 'limitsOn' | 'limitsOff' | 'start' | 'end' | 'emailCap' | 'emailLimit' | null;
 type Point = string | false | { text: string; ok: boolean };
 
 const PHASE_LABEL: Record<string, string> = {
@@ -103,7 +106,10 @@ export default function LeagueStatusPanel() {
 
   const email = async (url: string) => {
     const data = await post(url);
-    if (data) setNotice(`Emailed ${teamsText(data.emailed)}.`);
+    if (data) {
+      setConfirming(null);
+      setNotice(`Emailed ${teamsText(data.emailed)}.`);
+    }
   };
 
   if (!status) {
@@ -257,6 +263,38 @@ export default function LeagueStatusPanel() {
           />
         )}
 
+        {confirming === 'emailCap' && overCap.length > 0 && (
+          <Confirm
+            title={`Email the managers of ${teamsText(overCap.length)} over the cap?`}
+            points={recipients(overCap, status.managers)}
+            preview={overCapNotice({ ...overCap[0], cap: report.cap, afterCompliance: state.phase !== 'OFFSEASON' })}
+            previewTeam={overCap[0].teamName}
+            emailLabel={null}
+            sendEmail={false}
+            setSendEmail={setSendEmail}
+            action="Send emails"
+            icon={<Mail size={16} aria-hidden />}
+            busy={busy}
+            onConfirm={() => email('/api/season/over-cap-email')}
+            onCancel={() => setConfirming(null)}
+          />
+        )}
+        {confirming === 'emailLimit' && overLimit.length > 0 && (
+          <Confirm
+            title={`Email the managers of ${teamsText(overLimit.length)} over a limit?`}
+            points={recipients(overLimit, status.managers)}
+            preview={overLimitNotice(overLimit[0])}
+            previewTeam={overLimit[0].teamName}
+            emailLabel={null}
+            sendEmail={false}
+            setSendEmail={setSendEmail}
+            action="Send emails"
+            icon={<Mail size={16} aria-hidden />}
+            busy={busy}
+            onConfirm={() => email('/api/season/over-limit-email')}
+            onCancel={() => setConfirming(null)}
+          />
+        )}
         {confirming === 'start' && start && (
           <Confirm
             title={`Start the ${state.activeSeason} season?`}
@@ -337,12 +375,12 @@ export default function LeagueStatusPanel() {
               {state.limitsEnforced ? 'Turn limits off' : 'Turn limits on'}
             </SecondaryButton>
             {overCap.length > 0 && (
-              <SecondaryButton onClick={() => email('/api/season/over-cap-email')} icon={<Mail size={16} aria-hidden />} busy={busy}>
+              <SecondaryButton onClick={() => ask('emailCap')} icon={<Mail size={16} aria-hidden />} busy={false}>
                 Email teams over the cap
               </SecondaryButton>
             )}
             {state.limitsEnforced && overLimit.length > 0 && (
-              <SecondaryButton onClick={() => email('/api/season/over-limit-email')} icon={<Mail size={16} aria-hidden />} busy={busy}>
+              <SecondaryButton onClick={() => ask('emailLimit')} icon={<Mail size={16} aria-hidden />} busy={false}>
                 Email teams over a limit
               </SecondaryButton>
             )}
@@ -365,6 +403,14 @@ const playersAwait = (teams: { count: number }[]) => {
   const n = teams.reduce((sum, t) => sum + t.count, 0);
   return `${n} drafted ${n === 1 ? 'player awaits' : 'players await'}`;
 };
+/** Who each team's email reaches; a team with no manager email is skipped, so say so. */
+const recipients = (teams: { teamId: string; teamName: string }[], managers: Record<string, number>): Point[] => [
+  ...teams.map((t) => {
+    const n = managers[t.teamId] ?? 0;
+    return n === 0 ? { ok: false, text: `${t.teamName}: no manager has an email address, so it’s skipped.` } : `${t.teamName}: ${n} ${n === 1 ? 'manager' : 'managers'}`;
+  }),
+];
+
 /** "2028 and 2029", "2028, 2029, and 2030". */
 const joinYears = (years: number[]) => (years.length <= 2 ? years.join(' and ') : `${years.slice(0, -1).join(', ')}, and ${years[years.length - 1]}`);
 
@@ -390,6 +436,9 @@ function Confirm(props: {
   title: string;
   points: Point[];
   toggles?: { label: string; checked: boolean; onChange: (v: boolean) => void }[];
+  /** The email one team will get, word for word. */
+  preview?: Notice;
+  previewTeam?: string;
   emailLabel: string | null;
   sendEmail: boolean;
   setSendEmail: (v: boolean) => void;
@@ -426,6 +475,14 @@ function Confirm(props: {
             );
           })}
       </ul>
+      {props.preview && (
+        <div className="rounded-lg border border-amber-200 bg-white p-3 text-sm text-slate-800">
+          <p className="text-xs font-semibold text-slate-500">What {props.previewTeam} gets</p>
+          <p className="mt-1 font-bold">{props.preview.subject}</p>
+          <p className="mt-1">{props.preview.problem}</p>
+          <p className="mt-1">{props.preview.action}</p>
+        </div>
+      )}
       {props.toggles?.map((t) => (
         <label key={t.label} className="flex min-h-10 cursor-pointer items-center gap-2 text-sm font-semibold text-amber-950">
           <input type="checkbox" checked={t.checked} onChange={(e) => t.onChange(e.target.checked)} className="h-5 w-5 rounded border-slate-300" />

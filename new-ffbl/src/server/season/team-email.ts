@@ -16,6 +16,12 @@ export async function managerEmails(teamIds: string[]): Promise<Map<string, stri
   return byTeam;
 }
 
+/** How many managers an email to each team would reach, for the panel's confirm step. */
+export async function managerCounts(teamIds: string[]): Promise<Record<string, number>> {
+  const emails = await managerEmails(teamIds);
+  return Object.fromEntries(teamIds.map((id) => [id, emails.get(id)?.length ?? 0]));
+}
+
 type TeamNotice = Notice & { teamId: string; teamName: string };
 
 /** Returns how many teams were emailed. */
