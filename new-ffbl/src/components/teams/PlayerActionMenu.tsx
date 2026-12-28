@@ -14,16 +14,15 @@ import {
   Settings, 
   ChevronDown, 
   Lock,
-  CalendarOff,
-  Snowflake
+  CalendarOff
 } from 'lucide-react';
 import LevelMenuItems, { useLevelOptions } from '@/components/roster/LevelMenuItems';
 import MenuPanel from '@/components/roster/MenuPanel';
 import { useMlbLink } from '@/components/roster/useMlbLink';
 import { legalLevels, manageChoices } from '@/lib/roster-menu';
 import TradeProposedBadge from '@/components/trades/TradeProposedBadge';
-import { fetchLeagueSettings, useRosterFreeze } from '@/components/roster/useRosterFreeze';
-import { FROZEN_MESSAGE } from '@/server/season/state';
+import { fetchLeagueSettings, useAddsClosed } from '@/components/roster/useAddsClosed';
+import { ADDS_CLOSED_MESSAGE } from '@/server/season/state';
 
 interface Props {
   player: any;
@@ -39,7 +38,7 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
   const [isOpen, setIsOpen] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isDeadlinePassed, setIsDeadlinePassed] = useState(false);
-  const frozen = useRosterFreeze();
+  const addsClosed = useAddsClosed();
   
   const { options, isLoading: isLoadingLevels } = useLevelOptions(player.id, isOpen);
   // Reopen with his real levels once he's linked.
@@ -83,13 +82,13 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
   if (!myTeamId) return null;
 
   // 🚨 STATE 1: FREE AGENT (Dropdown to select level)
-  if (!player.teamId && frozen) {
+  if (!player.teamId && addsClosed) {
     return (
       <div
         className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 text-slate-500 text-xs font-bold rounded-lg border border-slate-200 whitespace-nowrap cursor-not-allowed"
-        title={FROZEN_MESSAGE}
+        title={ADDS_CLOSED_MESSAGE}
       >
-        <Snowflake size={14} aria-hidden="true" /> Rosters frozen
+        <Lock size={14} aria-hidden="true" /> Adds closed
       </div>
     );
   }
@@ -162,13 +161,6 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
 
   const { levels, activate } = manageChoices(player, options);
   const mustChooseLevel = activate === 'choose-level';
-  // Frozen: only placing an unplaced (drafted) player and linking an MLB profile are left.
-  const placing = player.level === null && player.status === 'ACTIVE';
-  const frozenNote = frozen && (
-    <p className="px-3 py-2 text-xs text-slate-600 bg-slate-50 border-b border-slate-100 flex gap-1.5">
-      <Snowflake size={14} aria-hidden="true" className="shrink-0 mt-px" /> {FROZEN_MESSAGE}
-    </p>
-  );
 
   return (
     <div className="relative">
@@ -186,16 +178,7 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
 
       {isOpen && (
         <MenuPanel align="right" dropUp={dropUp} onClose={() => setIsOpen(false)}>
-          {frozenNote}
-          {frozen ? (
-            <LevelMenuItems
-              levels={placing ? levels : []}
-              isLoading={placing && isLoadingLevels}
-              label={(level) => `Place at ${level}`}
-              onChoose={(level) => handleAction({ level })}
-              onLink={needsLink ? () => { setIsOpen(false); openLink(); } : undefined}
-            />
-          ) : isIL60Locked ? (
+          {isIL60Locked ? (
             <>
               <div className="px-3 py-3 bg-red-50 border-b border-red-100 text-center">
                 <Lock size={16} className="text-red-600 mx-auto mb-1" />

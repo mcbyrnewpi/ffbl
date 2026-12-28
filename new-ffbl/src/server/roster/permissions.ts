@@ -3,12 +3,12 @@
 // claim a free agent only onto his own team, and link an MLB profile only for his own players
 // and free agents, and only a first link: changing or removing one is the commissioner's call,
 // since it's rare and the likeliest abuse. Moving a player to another team is a trade's job.
-// After the compliance date rosters are frozen, apart from placing drafted players and linking
-// (5b). The commissioner may do anything. Pure, so the rules are tested apart from the route.
+// After the compliance date, until the season starts, managers can't add free agents (5b). The
+// commissioner may do anything. Pure, so the rules are tested apart from the route.
 import type { SeasonPhase } from '@prisma/client';
 import type { Viewer } from '@/server/auth';
 import { isCommish } from '@/server/roles';
-import { FROZEN_MESSAGE, rostersFrozen } from '@/server/season/state';
+import { ADDS_CLOSED_MESSAGE, addsClosed } from '@/server/season/state';
 
 type Spot = { teamId: string | null; level: string | null; status: string; mlbId: number | null };
 
@@ -28,9 +28,7 @@ export function playerChangeRefusal(viewer: Viewer, player: Spot, next: Spot, ph
     } else if (next.teamId !== null && next.teamId !== viewer.teamId) {
       return 'Moving a player to another team takes a trade.';
     }
-    // Giving an unplaced player (a draftee) his first level is placing him, not a move.
-    const placing = player.level === null && next.level !== null && next.teamId === player.teamId && next.status === player.status;
-    if (phase && rostersFrozen(phase) && !placing) return FROZEN_MESSAGE;
+    if (player.teamId === null && phase && addsClosed(phase)) return ADDS_CLOSED_MESSAGE;
   }
   if (links && player.teamId !== null && player.teamId !== viewer.teamId) {
     return "You can only link your own team's players and free agents.";

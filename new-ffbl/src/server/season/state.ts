@@ -44,9 +44,10 @@ export function leagueState(settings: SettingsFields, season: SeasonFields | nul
 export const deadlinePassed = (state: Pick<LeagueState, 'tradeDeadline'>, now: Date) => Boolean(state.tradeDeadline && now > state.tradeDeadline);
 
 /**
- * After the compliance date, through the draft, managers can't add, drop or move players: only
- * trades (with their corresponding moves) and placing drafted players (owner, 2026-12-28). The
- * commissioner isn't held to it, so he can make forced moves.
+ * The offseason roster cap is a check on the compliance date, not a running limit. After it,
+ * through the draft, managers can't add free agents, so the pool stays put for the draft; drops,
+ * trades (which may take a team past the cap), level moves, and placing draftees all still work
+ * (owner, 2026-12-28). The commissioner isn't held to it.
  */
-export const rostersFrozen = (phase: SeasonPhase) => phase === 'POST_COMPLIANCE';
-export const FROZEN_MESSAGE = 'Rosters are frozen until the season starts. Trades and placing drafted players still work.';
+export const addsClosed = (phase: SeasonPhase) => phase === 'POST_COMPLIANCE';
+export const ADDS_CLOSED_MESSAGE = 'Adds are closed until the season starts. Drops, trades, and level moves still work.';

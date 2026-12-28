@@ -139,14 +139,18 @@ describe('movePlayer: after the compliance date (5b)', () => {
     await makeLeagueSettings({ activeSeason: 2027 });
   });
 
-  it("refuses a manager's drop, and lets the commissioner make it", async () => {
-    const p = await makePlayer({ teamId: team, level: 'AA' });
-    expect(await refusal(movePlayer(manager(), { playerId: p.id, teamId: null }, NOW))).toEqual({
+  it("refuses a manager's free-agent add, lets the commissioner make it, and still allows drops", async () => {
+    const fa = await makeProspect({ teamId: null, level: null });
+    expect(await refusal(movePlayer(manager(), { playerId: fa.id, teamId: team }, NOW))).toEqual({
       status: 403,
-      message: 'Rosters are frozen until the season starts. Trades and placing drafted players still work.',
+      message: 'Adds are closed until the season starts. Drops, trades, and level moves still work.',
     });
     const commish = { id: userId, role: 'COMMISH' as const, teamId: null, isPrimaryManager: false };
-    await movePlayer(commish, { playerId: p.id, teamId: null }, NOW);
+    await movePlayer(commish, { playerId: fa.id, teamId: team, level: 'AA' }, NOW);
+    expect((await prisma.player.findUniqueOrThrow({ where: { id: fa.id } })).teamId).toBe(team);
+
+    const p = await makePlayer({ teamId: team, level: 'AA' });
+    await movePlayer(manager(), { playerId: p.id, teamId: null }, NOW);
     expect((await prisma.player.findUniqueOrThrow({ where: { id: p.id } })).teamId).toBeNull();
   });
 });

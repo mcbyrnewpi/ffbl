@@ -55,29 +55,32 @@ describe('playerChangeRefusal', () => {
   });
 
   describe('after the compliance date (POST_COMPLIANCE, 5b)', () => {
-    const frozen = 'POST_COMPLIANCE' as const;
+    const closed = 'POST_COMPLIANCE' as const;
     const draftee = { ...ours, level: null, mlbId: null };
 
-    it('freezes adds, drops, level and list moves for managers', () => {
-      for (const next of [{ ...ours, level: 'AAA' }, { ...ours, status: 'IL' }, { ...ours, teamId: null }]) {
-        expect(playerChangeRefusal(manager('A'), ours, next, frozen)).toMatch(/Rosters are frozen until the season starts/);
-      }
-      expect(playerChangeRefusal(manager('A'), freeAgent, { ...freeAgent, teamId: 'A' }, frozen)).toMatch(/frozen/);
+    it('closes adding a free agent for managers', () => {
+      expect(playerChangeRefusal(manager('A'), freeAgent, { ...freeAgent, teamId: 'A' }, closed)).toBe(
+        'Adds are closed until the season starts. Drops, trades, and level moves still work.',
+      );
     });
 
-    it('still lets a manager place a drafted player and link an MLB profile', () => {
-      expect(playerChangeRefusal(manager('A'), draftee, { ...draftee, level: 'AA' }, frozen)).toBeNull();
-      expect(playerChangeRefusal(manager('A'), draftee, { ...draftee, mlbId: 7 }, frozen)).toBeNull();
+    it('still lets a manager drop, move levels and lists, place a draftee, and link', () => {
+      for (const next of [{ ...ours, level: 'AAA' }, { ...ours, status: 'IL' }, { ...ours, teamId: null }]) {
+        expect(playerChangeRefusal(manager('A'), ours, next, closed)).toBeNull();
+      }
+      expect(playerChangeRefusal(manager('A'), draftee, { ...draftee, level: 'AA' }, closed)).toBeNull();
+      expect(playerChangeRefusal(manager('A'), { ...freeAgent, mlbId: null }, { ...freeAgent, mlbId: 7 }, closed)).toBeNull();
     });
 
     it("doesn't apply to the commissioner, or in the other phases", () => {
-      expect(playerChangeRefusal(commish, ours, { ...ours, teamId: null }, frozen)).toBeNull();
-      expect(playerChangeRefusal(manager('A'), ours, { ...ours, teamId: null }, 'OFFSEASON')).toBeNull();
-      expect(playerChangeRefusal(manager('A'), ours, { ...ours, teamId: null }, 'REGULAR_SEASON')).toBeNull();
+      const add = { ...freeAgent, teamId: 'A' };
+      expect(playerChangeRefusal(commish, freeAgent, add, closed)).toBeNull();
+      expect(playerChangeRefusal(manager('A'), freeAgent, add, 'OFFSEASON')).toBeNull();
+      expect(playerChangeRefusal(manager('A'), freeAgent, add, 'REGULAR_SEASON')).toBeNull();
     });
 
     it("still names the real problem with another team's player first", () => {
-      expect(playerChangeRefusal(manager('A'), theirs, { ...theirs, teamId: null }, frozen)).toMatch(/your own team's players/);
+      expect(playerChangeRefusal(manager('A'), freeAgent, { ...freeAgent, teamId: 'B' }, closed)).toMatch(/your own team/);
     });
   });
 });
