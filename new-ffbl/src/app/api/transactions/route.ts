@@ -120,6 +120,8 @@ export async function GET(request: Request) {
           assetName = `${t.player.firstName} ${t.player.lastName}`;
         } else if (t.draftPick) {
           assetName = pickTradeName(t.draftPick, t.draftPick.originalOwner?.name);
+        } else if (t.type === 'SEASON') {
+          assetName = 'League calendar';
         }
 
         return {
@@ -128,7 +130,7 @@ export async function GET(request: Request) {
           type: t.type,
           playerName: assetName, 
           mlbId: t.player?.mlbId || null, 
-          teamName: t.team?.name || "Free Agency",
+          teamName: t.team?.name || (t.type === 'SEASON' ? 'Commissioner' : "Free Agency"),
           details: t.details,
           tradeId: t.tradeId || null,
           era: 'MODERN'

@@ -86,6 +86,12 @@ export async function PATCH(request: Request) {
       updateData.draftRounds = rounds;
     }
 
+    if (body.offseasonRosterCap !== undefined) {
+      const cap = parseInt(body.offseasonRosterCap);
+      if (!(cap >= 1 && cap <= 100)) return NextResponse.json({ error: "The offseason roster cap must be between 1 and 100." }, { status: 400 });
+      updateData.offseasonRosterCap = cap;
+    }
+
     // Roster Limits
     if (body.mlbLimit !== undefined) updateData.mlbLimit = parseInt(body.mlbLimit);
     if (body.aaaLimit !== undefined) updateData.aaaLimit = parseInt(body.aaaLimit);

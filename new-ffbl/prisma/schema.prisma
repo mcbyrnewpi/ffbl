@@ -729,6 +729,8 @@ enum TransType {
   RESTORE_PICK
   // A player linked to his MLB profile (server/mlb/link-check.ts checks it first).
   LINK_MLB
+  // The league moved to a new phase (server/season/phase.ts). No player or team.
+  SEASON
 }
 
 model Season {
@@ -809,6 +811,10 @@ model LeagueSettings {
   ilLimit   Int  @default(5)
   il60Limit Int? 
   naLimit   Int  @default(2)
+
+  // Players a team may carry at the compliance date, counting everyone but retired players and the
+  // team's Hall of Famers (server/season/compliance.ts).
+  offseasonRosterCap Int @default(40)
 
   updatedAt DateTime @updatedAt
 }

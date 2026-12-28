@@ -210,6 +210,10 @@ Writers: `movePlayer` (roster moves and MLB links), the trade engine (traded ass
 - The league is always *in* a season: `LeagueSettings.activeSeason`, pointing at a `Season` row. A season's draft comes before its regular season, so the 2027 season holds the 2027 draft.
 - That row carries the season's **phase** (`OFFSEASON` → `POST_COMPLIANCE` → `REGULAR_SEASON`), its compliance date and trade deadline, and when it started and ended. Only the active season's phase matters. The commissioner moves it on with buttons; nothing changes on a date.
 - Read it all through `server/season` (`loadLeagueState()`): the active season, phase, draft year (the active season), default standings year (last season's until this one starts), trade deadline, and the two commissioner switches, Draft open and Enforce roster limits, which stay switches. `/api/settings` returns the same fields.
+- **League status panel** (Commish Center → League Settings, `GET /api/season`): the phase, its dates, Draft open and the limits switch together, with the button for the next phase. Moves are in `server/season/phase.ts` and each one logs a `SEASON` entry on the League Wire (no player or team).
+  - **Start compliance** (`POST /api/season/compliance`, from `OFFSEASON` only) sets `POST_COMPLIANCE` and the compliance date. Until the season starts, managers can't add free agents (`addsClosed` in `state.ts`), so the pool stays put for the draft. Drops, trades, level moves and placing draftees still work, and the commissioner isn't held to it.
+  - **The roster cap check** (`server/season/compliance.ts`, pure): every team against `LeagueSettings.offseasonRosterCap` (default 40), counting everyone on the team but retired players and the team's own Hall of Famers. Retired players still on a roster are listed separately. The panel shows it at any time. It's a check on the day, not a running limit: a trade after it may take a team past the cap.
+  - **Over-cap email** (`server/season/over-cap-email.ts`) goes to every manager of each team over the cap, primary and co-managers, only when the commissioner chooses: a checkbox when starting compliance, or a button any time (`POST /api/season/over-cap-email`). Its wording is a warning before the compliance date and a reminder after it.
 - `LeagueSettings.currentSeason` and `LeagueSettings.tradeDeadline` are the old way (current season = the one just finished, draft = current + 1). They're read only as a fallback until `scripts/backfill-active-season.ts` has run, then they'll be dropped.
 
 ### Draft
@@ -312,7 +316,7 @@ new-ffbl/src/server/
   transactions/  logTransaction: the one writer of the Transaction log
   trades/        schemas, escrow and lock logic (pure), propose/approve/decline engine, AI TradeContext
   draft/         the pick clock (pure) + makePick/undoPick service
-  season/        league state: active season, phase, draft year, trade deadline (state.ts pure, load.ts reads)
+  season/        league state: active season, phase, draft year, trade deadline (state.ts pure, load.ts reads); phase moves and the roster cap check
   ai/            model config, run log, trade verdict and personas
   legacy/        legacy → modern mapping
 ```

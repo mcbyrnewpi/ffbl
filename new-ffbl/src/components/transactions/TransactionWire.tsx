@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { ArrowRightLeft } from 'lucide-react';
 
-type FilterType = 'ALL' | 'ADD' | 'DROP' | 'TRADE' | 'PROMOTE' | 'DEMOTE' | 'PLACE_ON_IL' | 'PLACE_ON_IL_60' | 'DRAFT';
+type FilterType = 'ALL' | 'ADD' | 'DROP' | 'TRADE' | 'PROMOTE' | 'DEMOTE' | 'PLACE_ON_IL' | 'PLACE_ON_IL_60' | 'DRAFT' | 'SEASON';
 
 interface UnifiedTransaction {
   id: string;
@@ -29,6 +29,7 @@ const FILTER_OPTIONS: { value: FilterType; label: string }[] = [
   { value: 'PLACE_ON_IL', label: 'IL' },
   { value: 'PLACE_ON_IL_60', label: '60 Day IL' },
   { value: 'DRAFT', label: 'Drafted' },
+  { value: 'SEASON', label: 'Season' },
 ];
 
 export default function TransactionWire({ teamId }: { teamId?: string }) {

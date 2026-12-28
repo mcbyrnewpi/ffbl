@@ -170,6 +170,20 @@ export default function LeagueSettingsManager() {
             ))}
           </div>
 
+          <div className="mt-4 pt-4 border-t border-slate-100 max-w-xs">
+            <label htmlFor="offseasonRosterCap" className="block text-xs font-bold text-slate-600 mb-1.5">Offseason roster cap</label>
+            <input
+              id="offseasonRosterCap"
+              type="number"
+              min={1}
+              max={100}
+              value={settings?.offseasonRosterCap ?? 40}
+              onChange={(e) => setSettings({ ...settings, offseasonRosterCap: parseInt(e.target.value) })}
+              className="w-24 h-11 px-3 border border-slate-200 rounded-lg text-slate-900 font-bold bg-white focus:ring-2 focus:ring-blue-500 outline-none shadow-sm"
+            />
+            <p className="text-xs text-slate-500 mt-1.5">Checked at the compliance date. Counts every player but retired players and Hall of Famers.</p>
+          </div>
+
           <div className="grid grid-cols-2 gap-4 mt-4 pt-4 border-t border-slate-100 max-w-sm">
              <div className="bg-red-50 p-3 rounded-xl border border-red-100">
                 <label className="block text-[10px] font-black uppercase text-red-500 tracking-widest mb-1.5">IL Limit</label>

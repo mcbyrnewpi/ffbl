@@ -6,6 +6,7 @@ import { useSession } from 'next-auth/react';
 import { ShieldAlert, RefreshCw, Trophy, Medal, Settings, FileText, Megaphone, Lock, Gavel, ListOrdered } from 'lucide-react';
 import SeasonManager from '@/components/admin/SeasonManager';
 import LeagueSettingsManager from '@/components/admin/LeagueSettingsManager';
+import LeagueStatusPanel from '@/components/admin/LeagueStatusPanel';
 import StandingsManager from '@/components/admin/StandingsManager'; // 🌟 NEW
 import AnnouncementManager from '@/components/admin/AnnouncementManager';
 import DataSyncManager from '@/components/admin/DataSyncManager';
@@ -80,7 +81,7 @@ export default function CommishCenter() {
         {activeTab === 'announcements' && <div className="max-w-3xl"><AnnouncementManager /></div>}       
         {activeTab === 'standings' && <div className="max-w-4xl"><StandingsManager /></div>}
         {activeTab === 'draft' && <div className="max-w-3xl"><DraftOrderManager /></div>}
-        {activeTab === 'settings' && <div className="max-w-4xl"><LeagueSettingsManager /></div>}
+        {activeTab === 'settings' && <div className="max-w-4xl space-y-6"><LeagueStatusPanel /><LeagueSettingsManager /></div>}
         {activeTab === 'champions' && <div className="max-w-4xl"><SeasonManager /></div>}
         {activeTab === 'records' && <div className="max-w-4xl"><RecordManager /></div>}
         {activeTab === 'docs' && <div className="max-w-4xl"><DocumentManager /></div>}
