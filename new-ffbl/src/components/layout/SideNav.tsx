@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Users, LayoutDashboard, ArrowRightLeft, Shield, ShieldCheck, Search, Menu, X, LogOut, LogIn, ShieldAlert, Activity, BookOpen, Gavel } from 'lucide-react';
+import { Users, LayoutDashboard, ArrowRightLeft, Shield, ShieldCheck, Search, Menu, X, LogOut, LogIn, ShieldAlert, Activity, BookOpen, Gavel, ListOrdered } from 'lucide-react';
 import GlobalSearch from './GlobalSearch';
 import { useSession, signIn, signOut } from 'next-auth/react';
 
@@ -32,6 +32,7 @@ export default function SideNav() {
       : []),
     { href: '/', icon: <LayoutDashboard size={18} />, label: 'Dashboard' },
     { href: '/teams', icon: <Shield size={18} />, label: 'Franchises' },
+    { href: '/standings', icon: <ListOrdered size={18} />, label: 'Standings' },
     { href: '/players', icon: <Search size={18} />, label: 'Player Search' },
     { href: '/trades', icon: <ArrowRightLeft size={18} />, label: 'Trade Center' },
     { href: '/draft', icon: <Gavel size={18} />, label: 'Draft Room' },
