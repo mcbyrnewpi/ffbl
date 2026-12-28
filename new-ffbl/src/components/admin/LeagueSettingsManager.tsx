@@ -5,6 +5,12 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Save, Loader2, CalendarOff, Users, Calendar } from "lucide-react";
 
+/** "2027-07-31T20:00" in the browser's time zone, for a datetime-local box. */
+const toLocalInput = (iso: string) => {
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+};
+
 export default function LeagueSettingsManager() {
   const router = useRouter();
   const [settings, setSettings] = useState<any>(null);
@@ -16,9 +22,8 @@ export default function LeagueSettingsManager() {
       try {
         const settingsRes = await fetch("/api/settings");
         const settingsData = await settingsRes.json();
-        if (settingsData.tradeDeadline) {
-          settingsData.tradeDeadline = new Date(settingsData.tradeDeadline).toISOString().slice(0, 16);
-        }
+        // The date/time box works in the browser's local time; the server stores an exact moment.
+        if (settingsData.tradeDeadline) settingsData.tradeDeadline = toLocalInput(settingsData.tradeDeadline);
         setSettings(settingsData);
       } finally {
         setFetching(false);
@@ -35,7 +40,7 @@ export default function LeagueSettingsManager() {
       const res = await fetch("/api/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settings),
+        body: JSON.stringify({ ...settings, tradeDeadline: settings.tradeDeadline ? new Date(settings.tradeDeadline).toISOString() : null }),
       });
 
       if (res.ok) {
