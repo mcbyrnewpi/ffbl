@@ -176,7 +176,7 @@ async function main() {
     const data = {
       teamName: r.teamName,
       division: r.division,
-      rank: r.rank,
+      regularSeasonRank: r.rank,
       wins: r.wins,
       losses: r.losses,
       ties: r.ties,

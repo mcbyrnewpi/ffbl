@@ -775,7 +775,11 @@ model SeasonStanding {
   team     Team   @relation(fields: [teamId], references: [id])
   teamName String
   division String?
-  rank     Int
+  // Order after the regular season, and finish after the playoffs (PLAN RH11). The draft is
+  // ordered from finalRank once every team has one (server/draft/order.ts). The column keeps its
+  // old name, "rank", so no data moved when the field was renamed.
+  regularSeasonRank Int  @map("rank")
+  finalRank         Int?
 
   wins   Int
   losses Int

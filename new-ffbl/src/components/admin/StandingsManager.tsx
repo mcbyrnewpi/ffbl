@@ -1,230 +1,242 @@
 // src/components/admin/StandingsManager.tsx
-"use client";
+// Enter a season's standings (PLAN RH11). Each team gets a season rank (after the regular season)
+// and, once the playoffs are done, a final rank. The draft order uses final ranks when every team
+// has one. The rules are in server/season/standings.ts; saving is all or nothing.
+'use client';
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { Save, Loader2, ListOrdered, Calendar } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { AlertTriangle, Calendar, CheckCircle2, ListOrdered, Loader2, Save } from 'lucide-react';
+import { autoRank, rankProblems, type StandingInput } from '@/server/season/standings';
+
+type Row = { teamId: string; teamName: string; division: string; wins: string; losses: string; ties: string; regularSeasonRank: string; finalRank: string; isPlayoffTeam: boolean };
+type Saved = { teamId: string; division: string | null; wins: number; losses: number; ties: number; regularSeasonRank: number; finalRank: number | null; isPlayoffTeam: boolean };
+type Message = { kind: 'ok' | 'error' | 'note'; text: string };
+
+const FIRST_YEAR = 2015;
+const num = (v: string) => (v.trim() === '' ? null : Number(v));
+const toInput = (r: Row): StandingInput => ({
+  teamId: r.teamId,
+  teamName: r.teamName,
+  division: r.division.trim() || null,
+  wins: num(r.wins) ?? 0,
+  losses: num(r.losses) ?? 0,
+  ties: num(r.ties) ?? 0,
+  regularSeasonRank: num(r.regularSeasonRank),
+  finalRank: num(r.finalRank),
+  isPlayoffTeam: r.isPlayoffTeam,
+});
+const bySeasonRank = (rows: Row[]) =>
+  [...rows].sort((a, b) => (num(a.regularSeasonRank) ?? Infinity) - (num(b.regularSeasonRank) ?? Infinity) || a.teamName.localeCompare(b.teamName));
+
+async function fetchYear(year: number | null) {
+  const [standingsRes, teamsRes] = await Promise.all([fetch(`/api/admin/standings${year ? `?year=${year}` : ''}`), fetch('/api/teams')]);
+  if (!standingsRes.ok || !teamsRes.ok) throw new Error('Could not load standings.');
+  const data: { year: number; standings: Saved[] } = await standingsRes.json();
+  const teams: { id: string; name: string }[] = await teamsRes.json();
+  const saved = new Map(data.standings.map((s) => [s.teamId, s]));
+  const rows = teams.map((t): Row => {
+    const s = saved.get(t.id);
+    return {
+      teamId: t.id,
+      teamName: t.name,
+      division: s?.division ?? '',
+      wins: String(s?.wins ?? 0),
+      losses: String(s?.losses ?? 0),
+      ties: String(s?.ties ?? 0),
+      regularSeasonRank: s ? String(s.regularSeasonRank) : '',
+      finalRank: s?.finalRank != null ? String(s.finalRank) : '',
+      isPlayoffTeam: s?.isPlayoffTeam ?? false,
+    };
+  });
+  return { year: data.year, rows: bySeasonRank(rows) };
+}
 
 export default function StandingsManager() {
   const router = useRouter();
-  const [standings, setStandings] = useState<any[]>([]);
-  const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
-  const [loading, setLoading] = useState(false);
+  const [year, setYear] = useState<number | null>(null);
+  const [rows, setRows] = useState<Row[]>([]);
   const [fetching, setFetching] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [tried, setTried] = useState(false);
+  const [message, setMessage] = useState<Message | null>(null);
 
-  // Generates a list of years from 2015 to the current year + 1
-  const availableYears = Array.from({ length: (new Date().getFullYear() + 1) - 2015 + 1 }, (_, i) => 2015 + i).reverse();
+  const load = useCallback((requested: number | null) => {
+    setFetching(true);
+    setMessage(null);
+    setTried(false);
+    fetchYear(requested)
+      .then((data) => {
+        setYear(data.year);
+        setRows(data.rows);
+      })
+      .catch((err: Error) => setMessage({ kind: 'error', text: err.message }))
+      .finally(() => setFetching(false));
+  }, []);
 
   useEffect(() => {
-    const fetchData = async () => {
-      setFetching(true);
-      try {
-        const [standingsRes, teamsRes] = await Promise.all([
-          fetch(`/api/admin/standings?year=${selectedYear}`),
-          fetch("/api/teams")
-        ]);
-        
-        const standingsData = await standingsRes.json();
-        const teamsData = await teamsRes.json();
-        
-        // If it's our first load, sync the dropdown to the active year from the DB
-        if (fetching && standingsData.year && standingsData.year !== selectedYear) {
-          setSelectedYear(standingsData.year);
-        }
+    fetchYear(null)
+      .then((data) => {
+        setYear(data.year);
+        setRows(data.rows);
+      })
+      .catch((err: Error) => setMessage({ kind: 'error', text: err.message }))
+      .finally(() => setFetching(false));
+  }, []);
 
-        const dbStandings = standingsData.standings || [];
+  const problems = useMemo(() => rankProblems(rows.map(toInput)), [rows]);
+  const years = year ? Array.from({ length: Math.max(year, new Date().getFullYear()) + 1 - FIRST_YEAR + 1 }, (_, i) => FIRST_YEAR + i).reverse() : [];
 
-        const mergedStandings = teamsData.map((team: any) => {
-          const existing = dbStandings.find((s: any) => s.teamId === team.id);
-          return {
-            id: existing?.id || `temp_${team.id}`, 
-            teamId: team.id,
-            teamName: team.name,
-            division: existing?.division || "",
-            rank: existing?.rank || 0,
-            wins: existing?.wins || 0,
-            losses: existing?.losses || 0,
-            ties: existing?.ties || 0,
-            isPlayoffTeam: existing?.isPlayoffTeam || false
-          };
-        });
-
-        setStandings(mergedStandings);
-      } catch (err) {
-        console.error("Failed to load standings", err);
-      } finally {
-        setFetching(false);
-      }
-    };
-    fetchData();
-  }, [selectedYear]);
-
-  const handleStandingChange = (id: string, field: string, value: any) => {
-    setStandings(prev => prev.map(s => 
-      s.id === id ? { ...s, [field]: value } : s
-    ));
-  };
+  const change = (teamId: string, field: keyof Row, value: string | boolean) => setRows((prev) => prev.map((r) => (r.teamId === teamId ? { ...r, [field]: value } : r)));
 
   const handleAutoRank = () => {
-    const sorted = [...standings].sort((a, b) => {
-      const pctA = (Number(a.wins) + (Number(a.ties) * 0.5)) / (Number(a.wins) + Number(a.losses) + Number(a.ties) || 1);
-      const pctB = (Number(b.wins) + (Number(b.ties) * 0.5)) / (Number(b.wins) + Number(b.losses) + Number(b.ties) || 1);
-      return pctB - pctA; 
-    });
-
-    const ranked = sorted.map((team, idx) => ({
-      ...team,
-      rank: idx + 1
-    }));
-    
-    setStandings(ranked);
+    const { rows: ranked, ties } = autoRank(rows.map(toInput));
+    const rank = new Map(ranked.map((r) => [r.teamId, r.regularSeasonRank]));
+    setRows(bySeasonRank(rows.map((r) => ({ ...r, regularSeasonRank: String(rank.get(r.teamId)) }))));
+    setMessage(
+      ties.length
+        ? { kind: 'note', text: `Ranked by win %, then wins, then fewest losses. Still tied, so check the order: ${ties.map((t) => t.join(' and ')).join('; ')}.` }
+        : { kind: 'ok', text: 'Ranked by win %, then wins, then fewest losses. Save to keep it.' },
+    );
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
-
+    setTried(true);
+    if (problems.length || !year) return;
+    setSaving(true);
+    setMessage(null);
     try {
-      const parsedStandings = standings.map(s => ({
-        ...s,
-        rank: parseInt(s.rank) || 0,
-        wins: parseInt(s.wins) || 0,
-        losses: parseInt(s.losses) || 0,
-        ties: parseInt(s.ties) || 0,
-        isPlayoffTeam: Boolean(s.isPlayoffTeam)
-      }));
-
-      const res = await fetch("/api/admin/standings", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ standings: parsedStandings, year: selectedYear }),
+      const res = await fetch('/api/admin/standings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ year, standings: rows.map(toInput) }),
       });
-
-      if (res.ok) {
-        router.refresh();
-        alert(`${selectedYear} Standings updated securely!`);
-      } else {
-        alert("Failed to update standings.");
-      }
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || 'Could not save the standings.');
+      setMessage({ kind: 'ok', text: `${year} standings saved.` });
+      setTried(false);
+      router.refresh();
     } catch (err) {
-      alert("An unexpected error occurred during save.");
+      setMessage({ kind: 'error', text: (err as Error).message });
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
+  const input = 'w-full rounded-lg border border-slate-300 bg-white p-2 text-center font-bold text-slate-900 outline-none transition-all focus:border-blue-500 focus:ring-2';
+  const th = 'px-2 py-3 text-xs font-black uppercase tracking-widest text-slate-500';
+  const showProblems = tried && problems.length > 0;
+
   return (
-    <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden max-w-5xl">
-      <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <form onSubmit={handleSubmit} className="max-w-5xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex flex-col justify-between gap-4 border-b border-slate-100 bg-slate-50 px-6 py-4 sm:flex-row sm:items-center">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center shrink-0">
-             <ListOrdered size={16} className="text-blue-600" />
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-100">
+            <ListOrdered size={16} className="text-blue-600" />
           </div>
           <div>
-            <h2 className="font-black text-slate-900 uppercase tracking-tight">League Standings</h2>
-            <p className="text-xs text-slate-500 font-medium mt-0.5">Manage records and divisions for any season.</p>
+            <h2 className="font-black uppercase tracking-tight text-slate-900">League Standings</h2>
+            <p className="mt-0.5 text-xs font-medium text-slate-500">Season rank is the order after the regular season. Final rank is the finish after the playoffs.</p>
           </div>
         </div>
-        
+
         <div className="flex items-center gap-3">
-          <div className="flex items-center bg-white border border-slate-200 rounded-lg overflow-hidden shadow-sm">
-            <div className="pl-3 pr-2 py-2 bg-slate-50 border-r border-slate-200">
-              <Calendar size={14} className="text-slate-400" />
-            </div>
-            <select 
-              value={selectedYear}
-              onChange={(e) => setSelectedYear(parseInt(e.target.value))}
+          <label className="flex items-center overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+            <span className="border-r border-slate-200 bg-slate-50 py-2.5 pl-3 pr-2">
+              <Calendar size={14} className="text-slate-400" aria-hidden />
+              <span className="sr-only">Season</span>
+            </span>
+            <select
+              value={year ?? ''}
+              onChange={(e) => load(Number(e.target.value))}
               disabled={fetching}
-              className="py-1.5 pl-2 pr-8 text-sm font-bold text-slate-700 bg-transparent outline-none cursor-pointer disabled:opacity-50"
+              className="min-h-10 cursor-pointer bg-transparent py-1.5 pl-2 pr-8 text-sm font-bold text-slate-700 outline-none disabled:opacity-50"
             >
-              {availableYears.map(year => (
-                <option key={year} value={year}>{year} Season</option>
+              {years.map((y) => (
+                <option key={y} value={y}>
+                  {y} season
+                </option>
               ))}
             </select>
-          </div>
-
-          <button 
-            type="button" 
+          </label>
+          <button
+            type="button"
             onClick={handleAutoRank}
             disabled={fetching}
-            className="text-xs font-bold bg-white border border-slate-200 text-slate-600 hover:text-blue-600 hover:border-blue-200 px-3 py-2 rounded-lg transition-all shadow-sm disabled:opacity-50"
+            className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 shadow-sm transition-all hover:border-blue-200 hover:text-blue-600 disabled:opacity-50"
           >
-            Auto-Rank by Win %
+            Auto-rank season by win %
           </button>
         </div>
       </div>
-      
-      <div className="overflow-x-auto p-4 relative">
+
+      <div className="relative overflow-x-auto p-4">
         {fetching && (
-          <div className="absolute inset-0 z-10 bg-white/80 backdrop-blur-sm flex items-center justify-center">
-             <Loader2 className="animate-spin text-blue-600" size={32} />
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/80 backdrop-blur-sm">
+            <Loader2 className="animate-spin text-blue-600" size={32} />
           </div>
         )}
-        <table className="w-full text-left border-collapse min-w-[800px]">
+        <table className="w-full min-w-[860px] border-collapse text-left">
           <thead>
             <tr className="border-b border-slate-200">
-              <th className="px-2 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center w-16">Rank</th>
-              <th className="px-4 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest w-48">Franchise</th>
-              <th className="px-2 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest w-48">Division</th>
-              <th className="px-2 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center w-20">Wins</th>
-              <th className="px-2 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center w-20">Losses</th>
-              <th className="px-2 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center w-20">Ties</th>
-              <th className="px-2 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center w-24">Playoffs</th>
+              <th className={`${th} w-20 text-center`}>Season rank</th>
+              <th className={`${th} w-20 text-center`}>Final rank</th>
+              <th className={`${th} w-48 px-4`}>Franchise</th>
+              <th className={`${th} w-44`}>Division</th>
+              <th className={`${th} w-20 text-center`}>W</th>
+              <th className={`${th} w-20 text-center`}>L</th>
+              <th className={`${th} w-20 text-center`}>T</th>
+              <th className={`${th} w-24 text-center`}>Playoffs</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {standings.sort((a,b) => a.rank - b.rank).map((team) => (
-              <tr key={team.id} className="hover:bg-slate-50 transition-colors group">
-                <td className="px-2 py-3 text-center">
-                  <input 
-                    type="number" 
-                    value={team.rank}
-                    onChange={(e) => handleStandingChange(team.id, 'rank', e.target.value)}
-                    className="w-14 mx-auto p-2 bg-white border border-slate-300 rounded-lg text-center font-bold text-slate-900 focus:border-blue-500 focus:ring-2 outline-none transition-all shadow-inner"
-                  />
-                </td>
-                <td className="px-4 py-3">
-                  <span className="font-bold text-slate-900">{team.teamName}</span>
-                </td>
+            {rows.map((team) => (
+              <tr key={team.teamId} className="transition-colors hover:bg-slate-50">
+                {(['regularSeasonRank', 'finalRank'] as const).map((field) => (
+                  <td key={field} className="px-2 py-3 text-center">
+                    <input
+                      type="number"
+                      min={1}
+                      max={rows.length}
+                      value={team[field]}
+                      placeholder="–"
+                      aria-label={`${team.teamName} ${field === 'finalRank' ? 'final' : 'season'} rank`}
+                      onChange={(e) => change(team.teamId, field, e.target.value)}
+                      className={`${input} mx-auto w-16`}
+                    />
+                  </td>
+                ))}
+                <td className="px-4 py-3 font-bold text-slate-900">{team.teamName}</td>
                 <td className="px-2 py-3">
-                  <input 
-                    type="text" 
+                  <input
+                    type="text"
                     placeholder="e.g. Legends"
                     value={team.division}
-                    onChange={(e) => handleStandingChange(team.id, 'division', e.target.value)}
-                    className="w-full p-2 bg-white border border-slate-300 rounded-lg font-medium text-sm text-slate-900 focus:border-blue-500 focus:ring-2 outline-none transition-all shadow-inner"
+                    aria-label={`${team.teamName} division`}
+                    onChange={(e) => change(team.teamId, 'division', e.target.value)}
+                    className={`${input} text-left text-sm font-medium`}
                   />
                 </td>
+                {(['wins', 'losses', 'ties'] as const).map((field) => (
+                  <td key={field} className="px-2 py-3 text-center">
+                    <input
+                      type="number"
+                      min={0}
+                      value={team[field]}
+                      aria-label={`${team.teamName} ${field}`}
+                      onChange={(e) => change(team.teamId, field, e.target.value)}
+                      className={`${input} mx-auto w-16`}
+                    />
+                  </td>
+                ))}
                 <td className="px-2 py-3 text-center">
-                  <input 
-                    type="number" 
-                    value={team.wins}
-                    onChange={(e) => handleStandingChange(team.id, 'wins', e.target.value)}
-                    className="w-16 mx-auto p-2 bg-white border border-slate-300 rounded-lg text-center font-bold text-slate-900 focus:border-blue-500 focus:ring-2 outline-none transition-all shadow-inner" 
-                  />
-                </td>
-                <td className="px-2 py-3 text-center">
-                  <input 
-                    type="number" 
-                    value={team.losses}
-                    onChange={(e) => handleStandingChange(team.id, 'losses', e.target.value)}
-                    className="w-16 mx-auto p-2 bg-white border border-slate-300 rounded-lg text-center font-bold text-slate-900 focus:border-blue-500 focus:ring-2 outline-none transition-all shadow-inner" 
-                  />
-                </td>
-                <td className="px-2 py-3 text-center">
-                  <input 
-                    type="number" 
-                    value={team.ties}
-                    onChange={(e) => handleStandingChange(team.id, 'ties', e.target.value)}
-                    className="w-16 mx-auto p-2 bg-white border border-slate-300 rounded-lg text-center font-bold text-slate-900 focus:border-blue-500 focus:ring-2 outline-none transition-all shadow-inner" 
-                  />
-                </td>
-                <td className="px-2 py-3 text-center">
-                  <input 
+                  <input
                     type="checkbox"
                     checked={team.isPlayoffTeam}
-                    onChange={(e) => handleStandingChange(team.id, 'isPlayoffTeam', e.target.checked)}
-                    className="w-5 h-5 rounded border border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shadow-sm"
+                    aria-label={`${team.teamName} made the playoffs`}
+                    onChange={(e) => change(team.teamId, 'isPlayoffTeam', e.target.checked)}
+                    className="h-5 w-5 cursor-pointer rounded border border-slate-300 text-blue-600"
                   />
                 </td>
               </tr>
@@ -232,13 +244,37 @@ export default function StandingsManager() {
           </tbody>
         </table>
       </div>
-      <div className="p-4 border-t border-slate-100 bg-slate-50">
-        <button 
-          type="submit" disabled={loading || fetching}
-          className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition-all shadow-sm"
+
+      <div className="space-y-3 border-t border-slate-100 bg-slate-50 p-4">
+        {showProblems && (
+          <div role="alert" className="flex gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden />
+            <div>
+              <p className="font-bold">Not saved yet. Fix these first:</p>
+              <ul className="mt-1 list-disc pl-5">
+                {problems.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
+        {message && !showProblems && (
+          <p
+            role="status"
+            className={`flex gap-2 rounded-lg border p-3 text-sm ${message.kind === 'ok' ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : message.kind === 'note' ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-red-300 bg-red-50 text-red-900'}`}
+          >
+            {message.kind === 'ok' ? <CheckCircle2 size={18} className="mt-0.5 shrink-0" aria-hidden /> : <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden />}
+            {message.text}
+          </p>
+        )}
+        <button
+          type="submit"
+          disabled={saving || fetching}
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 font-bold text-white shadow-sm transition-all hover:bg-blue-700 disabled:bg-slate-300"
         >
-          {loading ? <Loader2 className="animate-spin" size={18} /> : <Save size={18} />}
-          {loading ? "Saving..." : `Lock In ${selectedYear} Standings`}
+          {saving ? <Loader2 className="animate-spin" size={18} /> : <Save size={18} />}
+          {saving ? 'Saving...' : `Save ${year ?? ''} standings`}
         </button>
       </div>
     </form>

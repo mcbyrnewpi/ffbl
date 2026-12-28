@@ -123,7 +123,7 @@ async function seasonOn() {
   await makeLeagueSettings({ activeSeason: 2027, enforceRosterLimits: true, draftRounds: 1, futureDraftYears: 1 });
   const a = await makeTeam({ name: 'Bridge Four' });
   const b = await makeTeam({ name: 'Bullet Club' });
-  await prisma.seasonStanding.create({ data: { year: 2027, teamId: a.id, teamName: a.name, rank: 1, wins: 90, losses: 72 } });
+  await prisma.seasonStanding.create({ data: { year: 2027, teamId: a.id, teamName: a.name, regularSeasonRank: 1, wins: 90, losses: 72 } });
   return { a, b };
 }
 

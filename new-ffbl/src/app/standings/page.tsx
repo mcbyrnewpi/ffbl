@@ -15,15 +15,15 @@ export default async function StandingsPage({ searchParams }: { searchParams: Pr
   const league = await loadLeagueState();
   const years = (await prisma.seasonStanding.groupBy({ by: ['year'], orderBy: { year: 'desc' } })).map((r) => r.year);
   const year = chooseYear(season, years, league.standingsYear);
-  const rows = await prisma.seasonStanding.findMany({ where: { year }, orderBy: { rank: 'asc' } });
+  const rows = await prisma.seasonStanding.findMany({ where: { year }, orderBy: { regularSeasonRank: 'asc' } });
 
   return (
     <PageContainer>
-      <PageHeader title="Standings" subtitle="Each season's standings, by division." />
+      <PageHeader title="Standings" subtitle="Each season's standings, by division. Final is the finish after the playoffs." />
       <div className="mx-auto max-w-3xl space-y-4">
         <YearSelect label="Season" param="season" years={yearOptions(years, league.standingsYear)} value={year} />
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-          <StandingsTables rows={rows} year={year} />
+          <StandingsTables rows={rows} year={year} showFinal />
         </div>
       </div>
     </PageContainer>

@@ -14,8 +14,8 @@ async function league() {
   const a = await makeTeam({ name: 'Alpha' });
   const b = await makeTeam({ name: 'Bravo' });
   const c = await makeTeam({ name: 'Charlie' });
-  await prisma.seasonStanding.create({ data: { year: 2026, teamId: a.id, teamName: a.name, rank: 1, wins: 90, losses: 72 } });
-  await prisma.seasonStanding.create({ data: { year: 2026, teamId: b.id, teamName: b.name, rank: 2, wins: 80, losses: 82 } });
+  await prisma.seasonStanding.create({ data: { year: 2026, teamId: a.id, teamName: a.name, regularSeasonRank: 1, wins: 90, losses: 72 } });
+  await prisma.seasonStanding.create({ data: { year: 2026, teamId: b.id, teamName: b.name, regularSeasonRank: 2, wins: 80, losses: 82 } });
   for (const t of [a, b, c]) for (const round of [1, 2]) await makePick(t.id, { year: 2027, round });
   return { a, b, c };
 }
@@ -26,6 +26,7 @@ describe('loadDraftOrder', () => {
     expect(await loadDraftOrder()).toMatchObject({
       year: 2027,
       standingsYear: 2026,
+      rankSource: 'regularSeason',
       saved: false,
       locked: false,
       teams: [
@@ -34,6 +35,22 @@ describe('loadDraftOrder', () => {
         { teamId: c.id, rank: null },
       ],
     });
+  });
+
+  it('uses final ranks once every team has one', async () => {
+    const { a, b, c } = await league();
+    await prisma.seasonStanding.create({ data: { year: 2026, teamId: c.id, teamName: c.name, regularSeasonRank: 3, wins: 70, losses: 92 } });
+    expect((await loadDraftOrder()).rankSource).toBe('regularSeason');
+    for (const [t, finalRank] of [[a, 3], [b, 1], [c, 2]] as const) {
+      await prisma.seasonStanding.update({ where: { year_teamId: { year: 2026, teamId: t.id } }, data: { finalRank } });
+    }
+    const order = await loadDraftOrder();
+    expect(order.rankSource).toBe('final');
+    expect(order.teams.map((t) => [t.teamId, t.rank])).toEqual([
+      [a.id, 3],
+      [c.id, 2],
+      [b.id, 1],
+    ]);
   });
 
   it('shows the saved order, not the standings, once saved', async () => {

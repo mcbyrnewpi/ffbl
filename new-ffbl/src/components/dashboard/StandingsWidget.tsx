@@ -10,7 +10,7 @@ export default async function StandingsWidget() {
 
   const standingsData = await prisma.seasonStanding.findMany({
     where: { year },
-    orderBy: { rank: 'asc' }, 
+    orderBy: { regularSeasonRank: 'asc' }, 
   });
 
   return (

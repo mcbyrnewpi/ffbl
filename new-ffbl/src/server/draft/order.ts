@@ -1,16 +1,18 @@
 // The draft order (PLAN RH15). The commissioner drags teams into order after the lottery; saving
-// numbers every pick of the draft. It starts from last season's standings reversed, but once saved
+// numbers every pick of the draft. It starts from last season's standings reversed (final ranks
+// once every team has one, else season ranks: PLAN RH11), but once saved
 // the saved order is what loads, so a manual change (a penalty, a coin-flip tiebreak) survives.
 // It locks once the draft opens or any pick is used: renumbering mid-draft would move the clock.
 import { prisma } from '@/lib/prisma';
 import { isCommish, type Viewer } from '@/server/auth';
 import { badRequest, conflict, forbidden } from '@/server/http';
 import { loadLeagueState } from '@/server/season/load';
+import { draftRanks } from '@/server/season/standings';
 
 type Db = Parameters<Parameters<typeof prisma.$transaction>[0]>[0] | typeof prisma;
 
 export type DraftOrderTeam = { teamId: string; teamName: string; rank: number | null };
-export type DraftOrder = { year: number; standingsYear: number; saved: boolean; locked: boolean; teams: DraftOrderTeam[] };
+export type DraftOrder = { year: number; standingsYear: number; rankSource: 'final' | 'regularSeason'; saved: boolean; locked: boolean; teams: DraftOrderTeam[] };
 
 async function lockedReason(db: Db, year: number, draftYear: number, draftOpen: boolean) {
   const used = await db.draftPick.count({ where: { year, playerId: { not: null } } });
@@ -23,10 +25,10 @@ export async function loadDraftOrder(db: Db = prisma): Promise<DraftOrder> {
   const year = league.draftYear;
   const [teams, standings, picks] = await Promise.all([
     db.team.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
-    db.seasonStanding.findMany({ where: { year: league.standingsYear }, select: { teamId: true, rank: true } }),
+    db.seasonStanding.findMany({ where: { year: league.standingsYear }, select: { teamId: true, regularSeasonRank: true, finalRank: true } }),
     db.draftPick.findMany({ where: { year }, select: { round: true, pickNumber: true, originalOwnerId: true } }),
   ]);
-  const rank = new Map(standings.map((s) => [s.teamId, s.rank]));
+  const { source: rankSource, rank } = draftRanks(standings);
   const saved = picks.length > 0 && picks.every((p) => p.pickNumber !== null);
 
   // A saved slot is the pick number within its round.
@@ -38,6 +40,7 @@ export async function loadDraftOrder(db: Db = prisma): Promise<DraftOrder> {
   return {
     year,
     standingsYear: league.standingsYear,
+    rankSource,
     saved,
     locked: await lockedReason(db, year, league.draftYear, league.draftOpen),
     teams: ordered.map((t) => ({ teamId: t.id, teamName: t.name, rank: rank.get(t.id) ?? null })),

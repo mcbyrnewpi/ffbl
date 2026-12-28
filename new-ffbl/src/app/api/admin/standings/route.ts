@@ -1,84 +1,46 @@
 // src/app/api/admin/standings/route.ts
+// A season's standings for the Commish Center: GET loads them, PATCH saves them (commissioner
+// only; the rules are in server/season/standings.ts).
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/server/auth-options';
-import { ensureSeason, loadLeagueState } from '@/server/season/load';
+import { requireCommish } from '@/server/auth';
+import { parseBody, route } from '@/server/http';
+import { loadLeagueState } from '@/server/season/load';
+import { saveStandings } from '@/server/season/standings-save';
 
-export async function GET(req: Request) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const queryYear = searchParams.get('year');
+export const GET = route(async (req: Request) => {
+  const queryYear = Number(new URL(req.url).searchParams.get('year'));
+  const year = Number.isInteger(queryYear) && queryYear > 0 ? queryYear : (await loadLeagueState()).standingsYear;
+  const standings = await prisma.seasonStanding.findMany({ where: { year }, orderBy: { regularSeasonRank: 'asc' } });
+  return NextResponse.json({ standings, year });
+});
 
-    let yearToFetch;
-    if (queryYear) {
-      yearToFetch = parseInt(queryYear);
-    } else {
-      yearToFetch = (await loadLeagueState()).standingsYear;
-    }
+const count = z.coerce.number().int().min(0).max(500);
+const rank = z.coerce.number().int().nullable();
+const Body = z.object({
+  year: z.coerce.number().int().min(2000).max(2100),
+  standings: z
+    .array(
+      z.object({
+        teamId: z.string().min(1),
+        teamName: z.string().min(1),
+        division: z.string().max(60).nullable().default(null),
+        wins: count,
+        losses: count,
+        ties: count,
+        regularSeasonRank: rank,
+        finalRank: rank,
+        isPlayoffTeam: z.boolean().default(false),
+      }),
+    )
+    .min(1)
+    .max(64),
+});
 
-    const standings = await prisma.seasonStanding.findMany({
-      where: { year: yearToFetch },
-      orderBy: { rank: 'asc' }
-    });
-
-    return NextResponse.json({ standings, year: yearToFetch });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-}
-
-export async function PATCH(req: Request) {
-  const session = await getServerSession(authOptions);
-  const user = session?.user as any;
-
-  if (user?.role !== 'ADMIN' && user?.role !== 'COMMISH') {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
-  }
-
-  try {
-    const { standings, year } = await req.json();
-    const targetYear = parseInt(year);
-
-    // 1. Ensure the Season record exists so we don't hit a Foreign Key error
-    await ensureSeason(prisma, targetYear);
-
-    // 2. Use UPSERT to definitively prevent duplicates
-    const updates = standings.map((s: any) => {
-      const wins = parseInt(s.wins) || 0;
-      const losses = parseInt(s.losses) || 0;
-      const ties = parseInt(s.ties) || 0;
-      
-      const totalGames = wins + losses + ties;
-      const pct = totalGames > 0 ? (wins + (ties * 0.5)) / totalGames : 0;
-
-      return prisma.seasonStanding.upsert({
-        where: {
-          year_teamId: { // Uses the new composite unique constraint
-            year: targetYear,
-            teamId: s.teamId
-          }
-        },
-        update: {
-          wins, losses, ties, rank: parseInt(s.rank) || 0, isPlayoffTeam: Boolean(s.isPlayoffTeam), pct,
-          teamName: s.teamName,
-          division: s.division || null
-        },
-        create: {
-          year: targetYear,
-          teamId: s.teamId,
-          teamName: s.teamName,
-          division: s.division || null,
-          wins, losses, ties, rank: parseInt(s.rank) || 0, isPlayoffTeam: Boolean(s.isPlayoffTeam), pct
-        }
-      });
-    });
-
-    await prisma.$transaction(updates);
-    
-    return NextResponse.json({ message: "Standings updated successfully." });
-  } catch (error: any) {
-    console.error("Standings Update Error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-}
+export const PATCH = route(async (req: Request) => {
+  const viewer = await requireCommish();
+  const { year, standings } = await parseBody(req, Body);
+  await saveStandings(viewer, { year, rows: standings });
+  return NextResponse.json({ message: 'Standings saved.' });
+});

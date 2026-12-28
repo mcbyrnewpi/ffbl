@@ -26,7 +26,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 
-function SortableTeamRow({ team, pickNumber, standingsYear, locked }: { team: DraftOrderTeam; pickNumber: number; standingsYear: number; locked: boolean }) {
+function SortableTeamRow({ team, pickNumber, rankLabel, locked }: { team: DraftOrderTeam; pickNumber: number; rankLabel: string; locked: boolean }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: team.teamId, disabled: locked });
 
   const style = {
@@ -57,7 +57,7 @@ function SortableTeamRow({ team, pickNumber, standingsYear, locked }: { team: Dr
       <div className="flex items-center justify-center w-8 h-8 shrink-0 rounded bg-slate-100 text-slate-600 font-black text-sm">{pickNumber}</div>
       <div className="flex-1 min-w-0">
         <p className="font-bold text-slate-900 truncate">{team.teamName}</p>
-        <p className="text-xs text-slate-500 truncate">{team.rank === null ? `No ${standingsYear} standings` : `${standingsYear} rank: ${team.rank}`}</p>
+        <p className="text-xs text-slate-500 truncate">{team.rank === null ? `No ${rankLabel}` : `${rankLabel}: ${team.rank}`}</p>
       </div>
     </div>
   );
@@ -147,7 +147,7 @@ export default function DraftOrderManager() {
       ? { icon: AlertTriangle, text: 'Unsaved changes.' }
       : order.saved
         ? { icon: CheckCircle2, text: 'Saved. The order locks when the draft opens.' }
-        : { icon: AlertTriangle, text: `Not saved yet. This is the ${order.standingsYear} standings, reversed.` };
+        : { icon: AlertTriangle, text: `Not saved yet. This is the ${order.standingsYear} ${order.rankSource === 'final' ? 'final' : 'season'} ranks, reversed.` };
   const StatusIcon = status.icon;
 
   return (
@@ -170,7 +170,7 @@ export default function DraftOrderManager() {
           <SortableContext items={teams.map((t) => t.teamId)} strategy={verticalListSortingStrategy}>
             <div className="space-y-2">
               {teams.map((team, idx) => (
-                <SortableTeamRow key={team.teamId} team={team} pickNumber={idx + 1} standingsYear={order.standingsYear} locked={order.locked} />
+                <SortableTeamRow key={team.teamId} team={team} pickNumber={idx + 1} rankLabel={`${order.standingsYear} ${order.rankSource === 'final' ? 'final' : 'season'} rank`} locked={order.locked} />
               ))}
             </div>
           </SortableContext>
