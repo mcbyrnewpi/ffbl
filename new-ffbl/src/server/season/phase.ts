@@ -57,22 +57,3 @@ export async function startCompliance(viewer: Viewer, now: Date = new Date()): P
     return loadComplianceReport(tx);
   });
 }
-
-export type OverCapNotice = { teamId: string; teamName: string; count: number; cap: number; emails: string[] };
-
-/** Every manager (primary and co-managers) of each team over the cap, for the optional email. */
-export async function overCapRecipients(): Promise<OverCapNotice[]> {
-  const { cap, rows } = await loadComplianceReport();
-  const over = rows.filter((r) => r.over > 0);
-  const managers = await prisma.user.findMany({
-    where: { teamId: { in: over.map((r) => r.teamId) }, email: { not: null } },
-    select: { teamId: true, email: true },
-  });
-  return over.map((r) => ({
-    teamId: r.teamId,
-    teamName: r.teamName,
-    count: r.count,
-    cap,
-    emails: managers.filter((m) => m.teamId === r.teamId).map((m) => m.email as string),
-  }));
-}

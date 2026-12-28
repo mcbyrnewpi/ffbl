@@ -1,17 +1,18 @@
-// Sent, if the commissioner chooses, to every manager of a team over the offseason roster cap.
+// Sent, if the commissioner chooses, to every manager of a team whose roster needs fixing: over the
+// offseason cap, or over a limit once limits are turned on (server/season/notices.ts).
 import { Html, Head, Preview, Body, Container, Section, Text, Button } from '@react-email/components';
 import * as React from 'react';
 
-type Props = { problem: string; action: string; teamId: string; appUrl: string };
+type Props = { heading: string; problem: string; action: string; teamId: string; appUrl: string };
 
-export const OverCapEmail = ({ problem, action, teamId, appUrl }: Props) => (
+export const RosterNoticeEmail = ({ heading, problem, action, teamId, appUrl }: Props) => (
   <Html>
     <Head />
     <Preview>{problem}</Preview>
     <Body style={main}>
       <Container style={container}>
         <Section style={header}>
-          <Text style={headerText}>Roster over the cap</Text>
+          <Text style={headerText}>{heading}</Text>
         </Section>
         <Section style={content}>
           <Section style={problemBox}>
@@ -53,4 +54,4 @@ const button = {
 };
 const footer = { fontSize: '12px', color: '#94a3b8', textAlign: 'center' as const, marginTop: '48px' };
 
-export default OverCapEmail;
+export default RosterNoticeEmail;

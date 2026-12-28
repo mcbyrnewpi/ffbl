@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { complianceReport, overCapNotice, type CompliancePlayer } from './compliance';
+import { complianceReport, type CompliancePlayer } from './compliance';
 
 const players = (n: number, status = 'ACTIVE'): CompliancePlayer[] => Array.from({ length: n }, (_, i) => ({ id: `${status}-${i}`, name: `P${i}`, status }));
 
@@ -43,21 +43,5 @@ describe('complianceReport', () => {
       40,
     );
     expect(rows.map((r) => r.teamName)).toEqual(['Mid', 'Alpha', 'Zeta']);
-  });
-});
-
-describe('overCapNotice', () => {
-  it('asks the team to fix it before compliance', () => {
-    expect(overCapNotice({ teamName: 'Bridge Four', count: 43, cap: 40, afterCompliance: false })).toEqual({
-      subject: 'Bridge Four is over the 40-player roster cap',
-      problem: 'Bridge Four has 43 players, 3 over the offseason cap of 40.',
-      action: 'Drop or trade 3 players before the compliance date.',
-    });
-  });
-
-  it('reminds the team once the compliance date has passed', () => {
-    expect(overCapNotice({ teamName: 'Bridge Four', count: 41, cap: 40, afterCompliance: true }).action).toBe(
-      'The compliance date has passed. Drop or trade 1 player to get to 40 or fewer.',
-    );
   });
 });

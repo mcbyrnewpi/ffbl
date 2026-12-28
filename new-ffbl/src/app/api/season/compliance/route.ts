@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireSession } from '@/server/auth';
 import { parseBody, route } from '@/server/http';
-import { emailOverCapTeams } from '@/server/season/over-cap-email';
+import { emailOverCapTeams } from '@/server/season/team-email';
 import { startCompliance } from '@/server/season/phase';
 
 const Body = z.object({ emailOverCap: z.boolean().default(false) });

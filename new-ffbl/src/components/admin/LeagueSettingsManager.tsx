@@ -40,7 +40,8 @@ export default function LeagueSettingsManager() {
       const res = await fetch("/api/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...settings, tradeDeadline: settings.tradeDeadline ? new Date(settings.tradeDeadline).toISOString() : null }),
+        // Limits are switched in League status, which may have changed them since this form loaded.
+        body: JSON.stringify({ ...settings, enforceRosterLimits: undefined, tradeDeadline: settings.tradeDeadline ? new Date(settings.tradeDeadline).toISOString() : null }),
       });
 
       if (res.ok) {
@@ -134,20 +135,8 @@ export default function LeagueSettingsManager() {
             <h2 className="font-black text-slate-800 uppercase tracking-tight">Roster Construction</h2>
           </div>
           
-          {/* One switch for every rule that counts the roster (PLAN R2): trades, roster moves, and placing draftees. */}
-          <label className="flex min-h-10 max-w-sm cursor-pointer items-start gap-2">
-            <input 
-              type="checkbox" 
-              name="enforceRosterLimits" 
-              checked={settings?.enforceRosterLimits || false}
-              onChange={(e) => setSettings({...settings, enforceRosterLimits: e.target.checked})}
-              className="mt-0.5 h-5 w-5 shrink-0 text-blue-600 rounded border border-slate-300 focus:ring-blue-500 shadow-sm"
-            />
-            <span>
-              <span className="block text-sm font-semibold text-slate-900">Enforce roster limits</span>
-              <span className="block text-xs text-slate-600">Applies to trades, roster moves, and placing drafted players.</span>
-            </span>
-          </label>
+          {/* The switch lives in League status above, with its confirm step and the over-limit list. */}
+          <p className="text-xs text-slate-600 max-w-xs">Turn limits on or off in League status above.</p>
         </div>
         
         <div className="p-6">

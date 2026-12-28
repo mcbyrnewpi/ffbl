@@ -121,7 +121,7 @@ export async function GET(request: Request) {
         } else if (t.draftPick) {
           assetName = pickTradeName(t.draftPick, t.draftPick.originalOwner?.name);
         } else if (t.type === 'SEASON') {
-          assetName = 'League calendar';
+          assetName = 'League';
         }
 
         return {

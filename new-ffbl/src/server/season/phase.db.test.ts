@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
 import type { Viewer } from '@/server/auth';
 import { makeLeagueSettings, makeManager, makePlayer, makeSeason, makeTeam, makeUser } from '@/server/test/factories';
-import { loadComplianceReport, overCapRecipients, startCompliance } from './phase';
+import { loadComplianceReport, startCompliance } from './phase';
 
 const commish = async (): Promise<Viewer> => ({ id: (await makeUser({ role: 'COMMISH' })).id, role: 'COMMISH', teamId: null, isPrimaryManager: false });
 const manager = async (teamId: string): Promise<Viewer> => ({ id: (await makeManager(teamId)).id, role: 'OWNER', teamId, isPrimaryManager: true });
@@ -55,20 +55,5 @@ describe('startCompliance', () => {
   it('needs an active season', async () => {
     await makeLeagueSettings({});
     await expect(startCompliance(await commish())).rejects.toMatchObject({ status: 400 });
-  });
-});
-
-describe('overCapRecipients', () => {
-  it("reaches every manager of each team over the cap, and no one else's", async () => {
-    const { over, fine } = await league();
-    const primary = await makeManager(over.id);
-    const co = await makeManager(over.id, { isPrimaryManager: false });
-    await makeManager(over.id, { email: null });
-    await makeManager(fine.id);
-
-    const [team, ...rest] = await overCapRecipients();
-    expect(rest).toEqual([]);
-    expect(team).toMatchObject({ teamName: 'Bridge Four', count: 3, cap: 2 });
-    expect(team.emails.sort()).toEqual([primary.email, co.email].sort());
   });
 });

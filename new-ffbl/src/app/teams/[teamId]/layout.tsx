@@ -1,12 +1,15 @@
 // src/app/teams/[teamId]/layout.tsx
 import { prisma } from '@/lib/prisma';
 import { notFound } from 'next/navigation';
-import { Shield, User, Settings, Quote } from 'lucide-react';
+import { Shield, User, Settings, Quote, AlertTriangle } from 'lucide-react';
 import Link from 'next/link';
 import TeamTabs from '@/components/teams/TeamTabs';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/server/auth-options';
 import SyncStatsButton from '@/components/teams/SyncStatsButton';
+import { isCommish } from '@/server/roles';
+import { teamLimitProblems } from '@/server/season/limits';
+import { OVER_LIMIT_ACTION } from '@/server/season/notices';
 
 export default async function TeamLayout({ children, params }: { children: React.ReactNode, params: Promise<{ teamId: string }> }) {
   const { teamId } = await params;
@@ -48,6 +51,9 @@ export default async function TeamLayout({ children, params }: { children: React
   const hofCount = await prisma.teamHallOfFame.count({
     where: { teamId: teamId },
   });
+
+  // Over a limit while limits are on (5b.3): only the team's managers and the commissioner see it.
+  const limitProblems = isMyTeam || isCommish(userRole ? { role: userRole } : null) ? await teamLimitProblems(teamId) : [];
 
   const stats = {
     mlb: team.players.filter(p => p.level === 'MLB' && p.status === 'ACTIVE').length,
@@ -133,6 +139,16 @@ export default async function TeamLayout({ children, params }: { children: React
           </div>
 
         </header>
+
+        {limitProblems.length > 0 && (
+          <div role="status" className="mb-6 flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+            <AlertTriangle size={18} className="mt-0.5 shrink-0 text-amber-600" aria-hidden />
+            <div>
+              <p className="font-bold">{team.name} is over a roster limit. {limitProblems.join(' ')}</p>
+              <p className="mt-1">{OVER_LIMIT_ACTION}</p>
+            </div>
+          </div>
+        )}
 
         <TeamTabs teamId={teamId} />
         <main className="mt-8">{children}</main>

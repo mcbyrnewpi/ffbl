@@ -1,13 +1,19 @@
 // The league's year at a glance (step 5b.3, PLAN RH3): the phase, its dates, the draft and the
-// limits switch together, with the button that moves the league on. Only the commissioner sees it.
+// limits switch together, with the buttons that move the league on. Only the commissioner sees it.
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, CalendarClock, CheckCircle2, Loader2, Mail, Lock } from 'lucide-react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { AlertTriangle, CalendarClock, CheckCircle2, Loader2, Lock, Mail, Ruler } from 'lucide-react';
 import type { LeagueState } from '@/server/season/state';
 import type { ComplianceReport } from '@/server/season/phase';
+import type { OverLimitTeam } from '@/server/season/limits';
 
-type Status = { state: Omit<LeagueState, 'tradeDeadline' | 'complianceDate'> & { tradeDeadline: string | null; complianceDate: string | null }; report: ComplianceReport };
+type Status = {
+  state: Omit<LeagueState, 'tradeDeadline' | 'complianceDate'> & { tradeDeadline: string | null; complianceDate: string | null };
+  report: ComplianceReport;
+  overLimit: OverLimitTeam[];
+};
+type Confirming = 'compliance' | 'limitsOn' | 'limitsOff' | null;
 
 const PHASE_LABEL: Record<string, string> = {
   OFFSEASON: 'Offseason',
@@ -22,8 +28,8 @@ const etDate = (iso: string) =>
 export default function LeagueStatusPanel() {
   const [status, setStatus] = useState<Status | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState(false);
-  const [emailOverCap, setEmailOverCap] = useState(false);
+  const [confirming, setConfirming] = useState<Confirming>(null);
+  const [sendEmail, setSendEmail] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -55,16 +61,31 @@ export default function LeagueStatusPanel() {
     }
   };
 
-  const startCompliance = async () => {
-    const data = await post('/api/season/compliance', { emailOverCap });
-    if (!data) return;
-    setConfirming(false);
-    setNotice(emailOverCap ? `Compliance started. Emailed ${teamsText(data.emailed)}.` : 'Compliance started.');
+  const ask = (which: Confirming) => {
+    setConfirming(which);
+    setSendEmail(false);
+    setNotice(null);
+    setError(null);
+  };
+
+  const done = async (message: string) => {
+    setConfirming(null);
+    setNotice(message);
     await load();
   };
 
-  const emailNow = async () => {
-    const data = await post('/api/season/over-cap-email');
+  const startCompliance = async () => {
+    const data = await post('/api/season/compliance', { emailOverCap: sendEmail });
+    if (data) await done(sendEmail ? `Compliance started. Emailed ${teamsText(data.emailed)}.` : 'Compliance started.');
+  };
+
+  const setLimits = async (enforce: boolean) => {
+    const data = await post('/api/season/limits', { enforce, emailOverLimit: sendEmail });
+    if (data) await done(enforce ? (sendEmail ? `Roster limits are on. Emailed ${teamsText(data.emailed)}.` : 'Roster limits are on.') : 'Roster limits are off.');
+  };
+
+  const email = async (url: string) => {
+    const data = await post(url);
     if (data) setNotice(`Emailed ${teamsText(data.emailed)}.`);
   };
 
@@ -76,10 +97,11 @@ export default function LeagueStatusPanel() {
     );
   }
 
-  const { state, report } = status;
-  const over = report.rows.filter((r) => r.over > 0);
+  const { state, report, overLimit } = status;
+  const overCap = report.rows.filter((r) => r.over > 0);
   const retired = report.rows.flatMap((r) => r.retiredRostered.map((name) => `${name} (${r.teamName})`));
-  const shown = showAll ? report.rows : over;
+  const shown = showAll ? report.rows : overCap;
+  const theirManagers = (n: number) => `Email ${n === 1 ? 'that team’s' : 'those teams’'} managers`;
 
   return (
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="league-status">
@@ -109,19 +131,9 @@ export default function LeagueStatusPanel() {
               </button>
             )}
           </div>
-          <p className="mt-1 flex items-center gap-1.5 text-sm text-slate-700">
-            {over.length === 0 ? (
-              <>
-                <CheckCircle2 size={16} className="shrink-0 text-emerald-600" aria-hidden />
-                Every team is at or under {report.cap}.
-              </>
-            ) : (
-              <>
-                <AlertTriangle size={16} className="shrink-0 text-amber-600" aria-hidden />
-                {teamsAre(over.length)} over the cap of {report.cap}.
-              </>
-            )}
-          </p>
+          <Summary ok={overCap.length === 0}>
+            {overCap.length === 0 ? `Every team is at or under ${report.cap}.` : `${teamsAre(overCap.length)} over the cap of ${report.cap}.`}
+          </Summary>
           {shown.length > 0 && (
             <ul className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200">
               {shown.map((r) => (
@@ -138,6 +150,28 @@ export default function LeagueStatusPanel() {
           {retired.length > 0 && <p className="mt-3 text-xs text-slate-600">Retired but still rostered, not counted: {retired.join(', ')}.</p>}
         </div>
 
+        <div className="border-t border-slate-100 pt-5">
+          <h3 className="text-sm font-bold text-slate-900">Roster limits</h3>
+          {state.limitsEnforced ? (
+            <Summary ok={overLimit.length === 0}>{overLimit.length === 0 ? 'Every team is within its limits.' : `${teamsAre(overLimit.length)} over a limit.`}</Summary>
+          ) : (
+            <p className="mt-1 text-sm text-slate-700">
+              Off: trades, roster moves, and placing drafted players aren&apos;t checked.
+              {overLimit.length > 0 && ` Turned on now, ${teamsWould(overLimit.length)} be over a limit.`}
+            </p>
+          )}
+          {overLimit.length > 0 && (
+            <ul className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200">
+              {overLimit.map((t) => (
+                <li key={t.teamId} className="px-4 py-2.5 text-sm">
+                  <span className="font-semibold text-slate-900">{t.teamName}</span>
+                  <span className="block text-slate-700">{t.problems.join(' ')}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
         {notice && (
           <p role="status" className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
             <CheckCircle2 size={16} className="shrink-0" aria-hidden />
@@ -151,66 +185,77 @@ export default function LeagueStatusPanel() {
           </p>
         )}
 
-        {confirming ? (
-          <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
-            <p className="text-sm font-bold text-amber-950">Start {state.activeSeason} compliance?</p>
-            <ul className="list-disc space-y-1 pl-5 text-sm text-amber-950">
-              <li>Managers can&apos;t add free agents until the season starts. Drops, trades, level moves, and placing drafted players still work.</li>
-              {over.length > 0 && (
-                <li>
-                  {teamsAre(over.length)} over the cap. {over.length === 1 ? 'Its' : 'Their'} managers can still drop or trade to get under.
-                </li>
-              )}
-              <li>It goes on the League Wire.</li>
-            </ul>
-            {over.length > 0 && (
-              <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm text-amber-950">
-                <input type="checkbox" checked={emailOverCap} onChange={(e) => setEmailOverCap(e.target.checked)} className="h-5 w-5 rounded border-slate-300" />
-                Email {over.length === 1 ? 'that team’s' : 'those teams’'} managers
-              </label>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={startCompliance}
-                className="flex h-10 items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700 disabled:bg-slate-300"
-              >
-                {busy ? <Loader2 size={16} className="animate-spin" /> : <Lock size={16} aria-hidden />}
-                Start compliance
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setConfirming(false)}
-                className="h-10 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        ) : (
+        {confirming === 'compliance' && (
+          <Confirm
+            title={`Start ${state.activeSeason} compliance?`}
+            points={[
+              'Managers can’t add free agents until the season starts. Drops, trades, level moves, and placing drafted players still work.',
+              overCap.length > 0 && `${teamsAre(overCap.length)} over the cap. ${overCap.length === 1 ? 'Its' : 'Their'} managers can still drop or trade to get under.`,
+              'It goes on the League Wire.',
+            ]}
+            emailLabel={overCap.length > 0 ? theirManagers(overCap.length) : null}
+            sendEmail={sendEmail}
+            setSendEmail={setSendEmail}
+            action="Start compliance"
+            icon={<Lock size={16} aria-hidden />}
+            busy={busy}
+            onConfirm={startCompliance}
+            onCancel={() => setConfirming(null)}
+          />
+        )}
+        {confirming === 'limitsOn' && (
+          <Confirm
+            title="Turn roster limits on?"
+            points={[
+              'Trades, roster moves, and placing drafted players are checked against the limits.',
+              overLimit.length > 0 &&
+                `${teamsAre(overLimit.length)} over a limit. Nothing can move into a full level or list, and a trade must leave the roster within its limits.`,
+              'It goes on the League Wire.',
+            ]}
+            emailLabel={overLimit.length > 0 ? theirManagers(overLimit.length) : null}
+            sendEmail={sendEmail}
+            setSendEmail={setSendEmail}
+            action="Turn limits on"
+            icon={<Ruler size={16} aria-hidden />}
+            busy={busy}
+            onConfirm={() => setLimits(true)}
+            onCancel={() => setConfirming(null)}
+          />
+        )}
+        {confirming === 'limitsOff' && (
+          <Confirm
+            title="Turn roster limits off?"
+            points={['Trades, roster moves, and placing drafted players stop being checked against the limits.', 'It goes on the League Wire.']}
+            emailLabel={null}
+            sendEmail={false}
+            setSendEmail={setSendEmail}
+            action="Turn limits off"
+            icon={<Ruler size={16} aria-hidden />}
+            busy={busy}
+            onConfirm={() => setLimits(false)}
+            onCancel={() => setConfirming(null)}
+          />
+        )}
+
+        {confirming === null && (
           <div className="flex flex-wrap gap-2">
             {state.phase === 'OFFSEASON' && (
-              <button
-                type="button"
-                onClick={() => setConfirming(true)}
-                className="flex h-10 items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700"
-              >
-                <Lock size={16} aria-hidden />
+              <PrimaryButton onClick={() => ask('compliance')} icon={<Lock size={16} aria-hidden />}>
                 Start compliance
-              </button>
+              </PrimaryButton>
             )}
-            {over.length > 0 && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={emailNow}
-                className="flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:text-slate-400"
-              >
-                {busy ? <Loader2 size={16} className="animate-spin" /> : <Mail size={16} aria-hidden />}
+            <SecondaryButton onClick={() => ask(state.limitsEnforced ? 'limitsOff' : 'limitsOn')} icon={<Ruler size={16} aria-hidden />} busy={false}>
+              {state.limitsEnforced ? 'Turn limits off' : 'Turn limits on'}
+            </SecondaryButton>
+            {overCap.length > 0 && (
+              <SecondaryButton onClick={() => email('/api/season/over-cap-email')} icon={<Mail size={16} aria-hidden />} busy={busy}>
                 Email teams over the cap
-              </button>
+              </SecondaryButton>
+            )}
+            {state.limitsEnforced && overLimit.length > 0 && (
+              <SecondaryButton onClick={() => email('/api/season/over-limit-email')} icon={<Mail size={16} aria-hidden />} busy={busy}>
+                Email teams over a limit
+              </SecondaryButton>
             )}
           </div>
         )}
@@ -226,6 +271,7 @@ async function fetchStatus() {
 
 const teamsText = (n: number) => `${n} ${n === 1 ? 'team' : 'teams'}`;
 const teamsAre = (n: number) => `${n} ${n === 1 ? 'team is' : 'teams are'}`;
+const teamsWould = (n: number) => `${n} ${n === 1 ? 'team would' : 'teams would'}`;
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
@@ -233,5 +279,85 @@ function Fact({ label, value }: { label: string; value: string }) {
       <dt className="text-xs font-semibold text-slate-500">{label}</dt>
       <dd className="mt-0.5 text-sm font-bold text-slate-900">{value}</dd>
     </div>
+  );
+}
+
+function Summary({ ok, children }: { ok: boolean; children: ReactNode }) {
+  return (
+    <p className="mt-1 flex items-center gap-1.5 text-sm text-slate-700">
+      {ok ? <CheckCircle2 size={16} className="shrink-0 text-emerald-600" aria-hidden /> : <AlertTriangle size={16} className="shrink-0 text-amber-600" aria-hidden />}
+      {children}
+    </p>
+  );
+}
+
+function Confirm(props: {
+  title: string;
+  points: (string | false)[];
+  emailLabel: string | null;
+  sendEmail: boolean;
+  setSendEmail: (v: boolean) => void;
+  action: string;
+  icon: ReactNode;
+  busy: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+      <p className="text-sm font-bold text-amber-950">{props.title}</p>
+      <ul className="list-disc space-y-1 pl-5 text-sm text-amber-950">
+        {props.points.filter(Boolean).map((p) => (
+          <li key={p as string}>{p}</li>
+        ))}
+      </ul>
+      {props.emailLabel && (
+        <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm text-amber-950">
+          <input type="checkbox" checked={props.sendEmail} onChange={(e) => props.setSendEmail(e.target.checked)} className="h-5 w-5 rounded border-slate-300" />
+          {props.emailLabel}
+        </label>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <PrimaryButton onClick={props.onConfirm} icon={props.busy ? <Loader2 size={16} className="animate-spin" /> : props.icon} disabled={props.busy}>
+          {props.action}
+        </PrimaryButton>
+        <button
+          type="button"
+          disabled={props.busy}
+          onClick={props.onCancel}
+          className="h-10 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PrimaryButton({ onClick, icon, disabled, children }: { onClick: () => void; icon: ReactNode; disabled?: boolean; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="flex h-10 items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700 disabled:bg-slate-300"
+    >
+      {icon}
+      {children}
+    </button>
+  );
+}
+
+function SecondaryButton({ onClick, icon, busy, children }: { onClick: () => void; icon: ReactNode; busy: boolean; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={onClick}
+      className="flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:text-slate-400"
+    >
+      {busy ? <Loader2 size={16} className="animate-spin" /> : icon}
+      {children}
+    </button>
   );
 }

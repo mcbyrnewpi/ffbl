@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server';
 import { requireCommish } from '@/server/auth';
 import { route } from '@/server/http';
 import { loadLeagueState } from '@/server/season/load';
-import { emailOverCapTeams } from '@/server/season/over-cap-email';
+import { emailOverCapTeams } from '@/server/season/team-email';
 
 export const POST = route(async () => {
   await requireCommish();

@@ -25,17 +25,3 @@ export function complianceReport(teams: ComplianceTeam[], cap: number): Complian
     })
     .sort((a, b) => b.over - a.over || a.teamName.localeCompare(b.teamName));
 }
-
-/** The over-cap email's words: a warning before the compliance date, or a reminder after it. */
-export function overCapNotice(input: { teamName: string; count: number; cap: number; afterCompliance: boolean }) {
-  const { teamName, count, cap, afterCompliance } = input;
-  const over = count - cap;
-  const players = over === 1 ? 'player' : 'players';
-  return {
-    subject: `${teamName} is over the ${cap}-player roster cap`,
-    problem: `${teamName} has ${count} players, ${over} over the offseason cap of ${cap}.`,
-    action: afterCompliance
-      ? `The compliance date has passed. Drop or trade ${over} ${players} to get to ${cap} or fewer.`
-      : `Drop or trade ${over} ${players} before the compliance date.`,
-  };
-}
