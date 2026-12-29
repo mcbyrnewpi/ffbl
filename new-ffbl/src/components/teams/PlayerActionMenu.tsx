@@ -23,6 +23,7 @@ import { useMlbLink } from '@/components/roster/useMlbLink';
 import { legalLevels, manageChoices } from '@/lib/roster-menu';
 import TradeProposedBadge from '@/components/trades/TradeProposedBadge';
 import { fetchLeagueSettings, useAddsClosed } from '@/components/roster/useAddsClosed';
+import { useAddTeam } from '@/components/roster/useAddTeam';
 import { ADDS_CLOSED_MESSAGE } from '@/server/season/state';
 
 interface Props {
@@ -38,6 +39,8 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
   // In Commish Mode (5c) another team's players get the Manage menu too; the server allows it.
   const { actsAsCommish } = useCommishMode();
   const managesOtherTeam = !isMyTeam && actsAsCommish && Boolean(player.teamId);
+  // A free agent's add goes to the viewer's team, or in Commish Mode to any team (5c.1).
+  const addTeam = useAddTeam();
 
   const [isOpen, setIsOpen] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -83,7 +86,7 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
     }
   };
 
-  if (!myTeamId && !managesOtherTeam) return null;
+  if (!myTeamId && !managesOtherTeam && !(actsAsCommish && !player.teamId)) return null;
 
   // 🚨 STATE 1: FREE AGENT (Dropdown to select level)
   if (!player.teamId && addsClosed) {
@@ -112,13 +115,14 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
 
         {isOpen && (
           <MenuPanel align="right" dropUp={dropUp} onClose={() => setIsOpen(false)}>
+            {addTeam.picker}
             <div className="px-3 py-1.5 text-[10px] font-black uppercase text-slate-400 tracking-wider">Assign to Level</div>
             
             <LevelMenuItems
               levels={legalLevels(options)}
               isLoading={isLoadingLevels}
               label={(level) => `Add to ${level}`}
-              onChoose={(level) => handleAction({ teamId: myTeamId, level, status: 'ACTIVE' })}
+              onChoose={(level) => handleAction({ teamId: addTeam.teamId, level, status: 'ACTIVE' })}
               onLink={needsLink ? () => { setIsOpen(false); openLink(); } : undefined}
             />
           </MenuPanel>

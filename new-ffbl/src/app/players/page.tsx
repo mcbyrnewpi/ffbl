@@ -5,7 +5,8 @@ import { useState, useEffect, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { MILB_PARENT_MAP } from '@/lib/milb-map'; 
-import AddPlayerMenu from '@/components/players/AddPlayerMenu';
+import AddPlayerMenu, { addedTo, type AddTarget } from '@/components/players/AddPlayerMenu';
+import { useCommishMode } from '@/components/auth/CommishMode';
 import PlayerCardModal from '@/components/players/PlayerCardModal';
 import { Trophy, X } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
@@ -69,6 +70,7 @@ function PlayerSearchContent() {
   const router = useRouter();
   const { data: session } = useSession();
   const myTeamId = (session?.user as any)?.teamId;
+  const { actsAsCommish } = useCommishMode();
 
   const initialQuery = searchParams.get('name') || '';
   const initialSearchMlb = searchParams.get('searchMlb') === 'true';
@@ -166,8 +168,7 @@ function PlayerSearchContent() {
     }
   };
 
-  const handleAddToRoster = async (player: any, targetLevel: string) => {
-    if (!myTeamId) return alert("You must be assigned to a team to add players.");
+  const handleAddToRoster = async (player: any, targetLevel: string, target: AddTarget) => {
     
     setAddingId(player.id);
     try {
@@ -175,7 +176,7 @@ function PlayerSearchContent() {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
-          teamId: myTeamId, 
+          teamId: target.teamId,
           status: player.status === 'RETIRED' ? 'RETIRED' : 'ACTIVE', 
           level: targetLevel 
         }),
@@ -183,7 +184,7 @@ function PlayerSearchContent() {
 
       if (res.ok) {
         searchPlayers(hasSearchedMlb, query, ownershipFilter, positionFilter, statusFilter);
-        alert(`${player.firstName} ${player.lastName} added to your ${targetLevel} Roster!`);
+        alert(`${player.firstName} ${player.lastName} ${addedTo(target, targetLevel)}!`);
       } else {
         const error = await res.json();
         alert(error.error || "Failed to add player.");
@@ -447,11 +448,11 @@ function PlayerSearchContent() {
 
               ) : (
                 <div className="flex gap-2 w-full">
-                  {!player.teamId && myTeamId && (
+                  {!player.teamId && (myTeamId || actsAsCommish) && (
                     <AddPlayerMenu 
                       player={player}
                       isAdding={addingId === player.id}
-                      onAdd={(level) => handleAddToRoster(player, level)}
+                      onAdd={(level, target) => handleAddToRoster(player, level, target)}
                     />
                   )}
 

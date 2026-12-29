@@ -10,10 +10,12 @@ import type { Role } from '@prisma/client';
 import { commishModeCookie } from '@/lib/commish-mode';
 import { isCommish } from '@/server/roles';
 
-type Mode = { on: boolean; setOn: (on: boolean) => void };
-const CommishModeContext = createContext<Mode>({ on: false, setOn: () => {} });
+export type TeamOption = { id: string; name: string };
+type Mode = { on: boolean; setOn: (on: boolean) => void; teams: TeamOption[] };
+const CommishModeContext = createContext<Mode>({ on: false, setOn: () => {}, teams: [] });
 
-export function CommishModeProvider({ initialOn, children }: { initialOn: boolean; children: React.ReactNode }) {
+/** `teams`: every team, sent only while the mode is on, for the add menus' team picker (5c.1). */
+export function CommishModeProvider({ initialOn, teams, children }: { initialOn: boolean; teams: TeamOption[]; children: React.ReactNode }) {
   const router = useRouter();
   const [on, setState] = useState(initialOn);
   const setOn = (next: boolean) => {
@@ -21,16 +23,16 @@ export function CommishModeProvider({ initialOn, children }: { initialOn: boolea
     setState(next);
     router.refresh(); // server-rendered pages re-read the cookie
   };
-  return <CommishModeContext.Provider value={{ on, setOn }}>{children}</CommishModeContext.Provider>;
+  return <CommishModeContext.Provider value={{ on, setOn, teams }}>{children}</CommishModeContext.Provider>;
 }
 
 /** isCommish: the viewer is a commissioner. actsAsCommish: show them the commissioner's controls now. */
 export function useCommishMode() {
   const { data: session } = useSession();
   const role = (session?.user as { role?: Role } | undefined)?.role;
-  const { on, setOn } = useContext(CommishModeContext);
+  const { on, setOn, teams } = useContext(CommishModeContext);
   const commish = Boolean(role && isCommish({ role }));
-  return { isCommish: commish, on, actsAsCommish: commish && on, setOn };
+  return { isCommish: commish, on, actsAsCommish: commish && on, setOn, teams };
 }
 
 /** The switch, for the side nav. Shown to commissioners only. */

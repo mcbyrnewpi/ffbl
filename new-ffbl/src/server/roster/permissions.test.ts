@@ -47,6 +47,7 @@ describe('playerChangeRefusal', () => {
 
   it('lets the commissioner change anything', () => {
     expect(playerChangeRefusal(commish, theirs, { ...theirs, teamId: 'A' })).toBeNull();
+    expect(playerChangeRefusal(commish, freeAgent, { ...freeAgent, teamId: 'B' })).toBeNull(); // adds to any team (5c.1)
     expect(playerChangeRefusal(manager(null, 'ADMIN'), theirs, { ...theirs, mlbId: 9 })).toBeNull();
   });
 

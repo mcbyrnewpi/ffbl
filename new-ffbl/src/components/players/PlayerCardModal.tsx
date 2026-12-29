@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useCommishMode } from '@/components/auth/CommishMode';
 import BaseballCard from './BaseballCard';
-import AddPlayerMenu from './AddPlayerMenu';
+import AddPlayerMenu, { addedTo, type AddTarget } from './AddPlayerMenu';
 import TradeProposedBadge from '@/components/trades/TradeProposedBadge';
 import PlayerActionMenu from '../teams/PlayerActionMenu';
 
@@ -68,18 +68,17 @@ export default function PlayerCardModal({ isOpen, onClose, player }: PlayerCardM
   if (!isOpen || !player || !mounted) return null;
 
   // Handler for picking up Free Agents right from the card
-  const handleAdd = async (level: string) => {
-    if (!myTeamId) return;
+  const handleAdd = async (level: string, target: AddTarget) => {
     setIsAdding(true);
     try {
       const res = await fetch(`/api/players/${player.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ teamId: myTeamId, status: 'ACTIVE', level }),
+        body: JSON.stringify({ teamId: target.teamId, status: 'ACTIVE', level }),
       });
       
       if (res.ok) {
-        alert(`${player.firstName} ${player.lastName} added to your ${level} roster!`);
+        alert(`${player.firstName} ${player.lastName} ${addedTo(target, level)}!`);
         router.refresh();
         onClose();
       } else {
@@ -94,7 +93,8 @@ export default function PlayerCardModal({ isOpen, onClose, player }: PlayerCardM
   };
 
   // Only show actions if the user owns a team and the player exists in the local FFBL database
-  const hasActions = myTeamId && !player.isExternal;
+  // In Commish Mode a commissioner without a team still gets the add menu (5c.1).
+  const hasActions = (myTeamId || actsAsCommish) && !player.isExternal;
 
   return createPortal(
     <div 
@@ -132,7 +132,7 @@ export default function PlayerCardModal({ isOpen, onClose, player }: PlayerCardM
               )}
 
               {/* Scenario 2: Rival Player -> Propose Trade (WITH DEADLINE CHECK) */}
-              {player.teamId && player.teamId !== myTeamId && !player.isTradeLocked && (
+              {myTeamId && player.teamId && player.teamId !== myTeamId && !player.isTradeLocked && (
                 isDeadlinePassed ? (
                   <div 
                     className="flex-1 flex items-center justify-center gap-2 bg-slate-200 text-slate-400 text-sm font-bold py-3 px-4 rounded-xl shadow-inner border border-slate-300 cursor-not-allowed"
