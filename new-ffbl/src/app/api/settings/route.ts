@@ -65,7 +65,13 @@ export async function PATCH(request: Request) {
     // The trade deadline belongs to the active season. Before the 5b.1 backfill there's no active
     // season yet, so it still goes to the old column.
     const current = await prisma.leagueSettings.findUnique({ where: { id: 1 }, select: { activeSeason: true } });
-    if (body.activeSeason !== undefined) {
+    if (body.activeSeason !== undefined && current?.activeSeason != null) {
+      // Once set, the year moves only with End season, which runs its checklist and creates picks.
+      if (parseInt(body.activeSeason) !== current.activeSeason) {
+        return NextResponse.json({ error: "End season in League status moves the league to the next year." }, { status: 409 });
+      }
+    } else if (body.activeSeason !== undefined) {
+      // A new database, before the first season is set (RUNBOOK 6c).
       const year = parseInt(body.activeSeason);
       if (!(year >= 2000 && year <= 2100)) return NextResponse.json({ error: "Choose a season year." }, { status: 400 });
       await ensureSeason(prisma, year);

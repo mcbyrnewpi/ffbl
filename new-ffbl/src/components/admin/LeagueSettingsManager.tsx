@@ -70,25 +70,15 @@ export default function LeagueSettingsManager() {
           </div>
           <div>
             <h2 className="font-black text-slate-900 uppercase tracking-tight">Active League Season</h2>
-            <p className="text-xs text-slate-500 font-medium mt-0.5">Defines the current operational year for standings, UI, and draft generation.</p>
+            <p className="text-xs text-slate-500 font-medium mt-0.5">The year the league is in, from the offseason through the playoffs. Its draft is that year&apos;s draft.</p>
           </div>
         </div>
         <div className="p-6">
           <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-            <div className="flex-1 max-w-xs">
-              <label className="block text-[10px] font-black uppercase text-slate-400 tracking-widest mb-1.5">Active season</label>
-              <select 
-                value={settings?.activeSeason || new Date().getFullYear()}
-                onChange={(e) => setSettings({...settings, activeSeason: parseInt(e.target.value)})}
-                className="w-full p-3 bg-white border border-slate-200 rounded-xl text-slate-900 font-bold focus:ring-2 focus:ring-blue-500 outline-none shadow-sm cursor-pointer"
-              >
-                {[2024, 2025, 2026, 2027, 2028, 2029, 2030].map(year => (
-                  <option key={year} value={year}>{year} Season</option>
-                ))}
-              </select>
-            </div>
-            <div className="bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium p-4 rounded-xl flex-1">
-              <strong>Heads up:</strong> A season includes its draft, so the 2027 season holds the 2027 draft. Changing this rolls the league over once saved.
+            <div>
+              <p className="text-xs font-bold text-slate-600">Active season</p>
+              <p className="mt-1 text-lg font-black text-slate-900">{settings?.activeSeason}</p>
+              <p className="mt-1 text-xs text-slate-500">End season in League status moves the league to the next year.</p>
             </div>
           </div>
           <div className="mt-4 pt-4 border-t border-slate-100 max-w-xs">

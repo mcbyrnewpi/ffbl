@@ -23,7 +23,8 @@ type Point = string | false | { text: string; ok: boolean };
 
 const PHASE_LABEL: Record<string, string> = {
   OFFSEASON: 'Offseason',
-  POST_COMPLIANCE: 'Compliance (adds closed)',
+  // To the commissioner it's all the offseason until the draft is done (owner, 2026-12-29).
+  POST_COMPLIANCE: 'Offseason, after compliance (adds closed)',
   REGULAR_SEASON: 'Regular season',
 };
 
@@ -115,7 +116,7 @@ export default function LeagueStatusPanel() {
 
   const endSeason = async () => {
     const data = await post('/api/season/end', { turnLimitsOff: flipLimits && Boolean(status?.state.limitsEnforced) });
-    if (data) await done('The season has ended.');
+    if (data) await done('The season has ended, and the offseason has started.');
   };
 
   const email = async (url: string) => {
@@ -347,7 +348,7 @@ export default function LeagueStatusPanel() {
               end.standingsEntered >= end.teams
                 ? { ok: true, text: `Final standings entered for all ${end.teams} teams.` }
                 : { ok: false, text: `Final standings entered for ${end.standingsEntered} of ${end.teams} teams.` },
-              `Makes ${end.nextYear} the active season, in its offseason, and creates any missing picks for the ${joinYears(end.pickYears)} drafts.`,
+              `Starts the offseason, and creates any missing picks for the ${joinYears(end.pickYears)} drafts.`,
               'It goes on the League Wire.',
             ]}
             toggles={state.limitsEnforced ? [{ label: 'Turn roster limits off for the offseason', checked: flipLimits, onChange: setFlipLimits }] : []}

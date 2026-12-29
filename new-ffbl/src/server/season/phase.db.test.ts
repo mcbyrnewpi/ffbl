@@ -129,7 +129,11 @@ async function seasonOn() {
 
 describe('endSeasonChecklist', () => {
   it('checks the champion and the final standings, and names the years ahead', async () => {
-    await seasonOn();
+    const { a, b } = await seasonOn();
+    // A season rank alone isn't a final standing (RH11).
+    await prisma.seasonStanding.create({ data: { year: 2027, teamId: b.id, teamName: b.name, regularSeasonRank: 2, wins: 80, losses: 82 } });
+    expect(await endSeasonChecklist()).toMatchObject({ standingsEntered: 0 });
+    await prisma.seasonStanding.update({ where: { year_teamId: { year: 2027, teamId: a.id } }, data: { finalRank: 1 } });
     expect(await endSeasonChecklist()).toEqual({ year: 2027, nextYear: 2028, champion: 'Bridge Four', standingsEntered: 1, teams: 2, pickYears: [2028, 2029] });
   });
 
@@ -151,7 +155,7 @@ describe('endSeason', () => {
     expect(await prisma.leagueSettings.findUniqueOrThrow({ where: { id: 1 } })).toMatchObject({ activeSeason: 2028, enforceRosterLimits: false });
     expect(await prisma.draftPick.count({ where: { originalOwnerId: a.id } })).toBe(2); // 2028 and 2029, one round each
     const entries = await prisma.transaction.findMany({ where: { type: 'SEASON' } });
-    expect(entries.map((e) => e.details)).toEqual(['The 2027 season has ended. The 2028 offseason has started. Roster limits are off.']);
+    expect(entries.map((e) => e.details)).toEqual(['The 2027 season has ended, and the offseason has started. Roster limits are off.']);
   });
 
   it('comes only in the regular season', async () => {

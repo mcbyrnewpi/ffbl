@@ -31,11 +31,20 @@ describe('/api/settings with an active season', () => {
     expect((await (await GET()).json()).tradeDeadline).toBe('2027-08-01T00:00:00.000Z');
   });
 
-  it('rolls over to another season, creating it', async () => {
-    expect((await patch({ activeSeason: 2028 })).status).toBe(200);
-    expect((await prisma.leagueSettings.findUniqueOrThrow({ where: { id: 1 } })).activeSeason).toBe(2028);
-    expect(await prisma.season.findUnique({ where: { year: 2028 } })).not.toBeNull();
+  it('leaves moving to another season to End season', async () => {
+    const res = await patch({ activeSeason: 2028 });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe('End season in League status moves the league to the next year.');
+    expect((await prisma.leagueSettings.findUniqueOrThrow({ where: { id: 1 } })).activeSeason).toBe(2027);
+    expect((await patch({ activeSeason: 2027 })).status).toBe(200);
   });
+});
+
+it('sets the first active season on a new database, creating it', async () => {
+  await makeLeagueSettings({ activeSeason: null });
+  expect((await patch({ activeSeason: 2027 })).status).toBe(200);
+  expect((await prisma.leagueSettings.findUniqueOrThrow({ where: { id: 1 } })).activeSeason).toBe(2027);
+  expect(await prisma.season.findUnique({ where: { year: 2027 } })).not.toBeNull();
 });
 
 it('is commissioner only', async () => {

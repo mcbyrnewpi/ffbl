@@ -131,7 +131,7 @@ export async function endSeasonChecklist(db: Db = prisma): Promise<EndSeasonChec
     year: season.year,
     nextYear: season.year + 1,
     champion: champion && champion !== 'TBD' ? champion : null,
-    standingsEntered: await db.seasonStanding.count({ where: { year: season.year } }),
+    standingsEntered: await db.seasonStanding.count({ where: { year: season.year, finalRank: { not: null } } }),
     teams: await db.team.count(),
     pickYears: pickYears(season.year + 1, settings.futureDraftYears),
   };
@@ -154,6 +154,6 @@ export async function endSeason(viewer: Viewer, input: { turnLimitsOff: boolean 
     await tx.leagueSettings.update({ where: { id: 1 }, data: { activeSeason: next } });
     for (const year of pickYears(next, settings.futureDraftYears)) await generatePicks(tx, year);
     const limits = input.turnLimitsOff ? await switchLimits(tx, false) : '';
-    await logTransaction(tx, { type: 'SEASON', teamId: null, actorUserId: viewer.id, details: `The ${season.year} season has ended. The ${next} offseason has started.${limits}` });
+    await logTransaction(tx, { type: 'SEASON', teamId: null, actorUserId: viewer.id, details: `The ${season.year} season has ended, and the offseason has started.${limits}` });
   });
 }
