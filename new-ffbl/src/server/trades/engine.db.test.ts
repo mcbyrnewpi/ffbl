@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { loadLeagueState } from '@/server/season/load';
 import { prisma } from '@/lib/prisma';
 import { HttpError } from '@/server/http';
 import { makeLeagueSettings, makeManager, makePick, makePlayer, makeProspect, makeTeam, makeSeason } from '@/server/test/factories';
@@ -353,6 +354,19 @@ describe('pick names', () => {
     const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [pickTo(A, kA, B), pickTo(B, kB, A)] });
     const names = await prisma.tradeAsset.findMany({ where: { tradeId: trade.id }, select: { pickNameSnapshot: true } });
     expect(names.map((n) => n.pickNameSnapshot).sort()).toEqual(["Bridge Four's 2027 1st", "Bullet Club's 2027 1st"]);
+  });
+
+  it('stores the position as it stood: saved, or estimated from the standings', async () => {
+    const league = await loadLeagueState();
+    expect(league.draftYear).toBe(2027);
+    await prisma.draftPick.update({ where: { id: kA }, data: { pickNumber: 3 } });
+    await makeSeason(league.standingsYear);
+    for (const [t, regularSeasonRank] of [[A, 1], [B, 2], [C, 3]] as const) {
+      await prisma.seasonStanding.create({ data: { year: league.standingsYear, teamId: t.teamId, teamName: 'x', regularSeasonRank, wins: 0, losses: 0 } });
+    }
+    const trade = await proposeTrade(A, { initiatingTeamId: A.teamId, assets: [pickTo(A, kA, B), pickTo(B, kB, A)] });
+    const names = await prisma.tradeAsset.findMany({ where: { tradeId: trade.id }, select: { pickNameSnapshot: true } });
+    expect(names.map((n) => n.pickNameSnapshot).sort()).toEqual(["Bridge Four's 2027 1st · pick #3", "Bullet Club's 2027 1st · est. pick #2"]);
   });
 
   it('names a pick the same way when refusing it', async () => {

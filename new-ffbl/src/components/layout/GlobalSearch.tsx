@@ -10,6 +10,11 @@ import PlayerCardModal from '@/components/players/PlayerCardModal';
 import { useSession } from 'next-auth/react';
 import PlayerActionMenu from '@/components/teams/PlayerActionMenu';
 import { formatBirthdate } from '@/lib/birthdate';
+import Link from 'next/link';
+import { ArrowRightLeft } from 'lucide-react';
+import { isPickQuery } from '@/lib/picks';
+import TradeProposedBadge from '@/components/trades/TradeProposedBadge';
+import type { PickResult } from '@/server/draft/pick-search';
 
 interface Props {
   variant?: 'full' | 'icon';
@@ -33,6 +38,11 @@ function GlobalSearchContent({ variant = 'full' }: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<any[]>([]);
+  const [pickHits, setPickHits] = useState<PickResult[]>([]);
+  // Picks only when the search is about picks ("1st overall", "pick 3", "#1"), so player
+  // searches stay as they were.
+  const asksForPicks = query.trim().length >= 2 && isPickQuery(query);
+  const pickResults = asksForPicks ? pickHits : [];
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -78,13 +88,22 @@ function GlobalSearchContent({ variant = 'full' }: Props) {
     return () => clearTimeout(timer);
   }, [query]);
 
+  useEffect(() => {
+    if (!asksForPicks) return;
+    const timer = setTimeout(async () => {
+      const res = await fetch(`/api/picks/search?q=${encodeURIComponent(query)}`);
+      if (res.ok) setPickHits(await res.json());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query, asksForPicks]);
+
   const renderTrigger = () => {
     if (variant === 'icon') {
       return (
         <button 
           onClick={() => setIsOpen(true)}
           className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
-          aria-label="Search players"
+          aria-label="Search players and picks"
         >
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -101,7 +120,7 @@ function GlobalSearchContent({ variant = 'full' }: Props) {
         <svg className="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
         </svg>
-        <span>Search players...</span>
+        <span>Search...</span>
         {isMounted && (
           <kbd className="ml-auto hidden lg:inline-flex h-5 items-center gap-1 rounded bg-white border border-slate-200 px-1.5 font-mono text-[10px] font-bold text-slate-400 shadow-sm">
             <span className="text-xs">{modifierKey}</span>K
@@ -124,7 +143,7 @@ function GlobalSearchContent({ variant = 'full' }: Props) {
             <input 
               autoFocus
               className="flex-grow outline-none text-xl text-slate-800 placeholder:text-slate-300 bg-transparent"
-              placeholder="Type a player's name..."
+              placeholder="A player, or a pick like 1st overall"
               value={query}
               onChange={e => setQuery(e.target.value)}
             />
@@ -134,6 +153,7 @@ function GlobalSearchContent({ variant = 'full' }: Props) {
           </div>
           
           <div className="flex-1 overflow-y-auto p-2 pb-12 bg-slate-50/50">
+            {pickResults.length > 0 && <PickResults picks={pickResults} onPick={() => { setIsOpen(false); setQuery(''); }} />}
             {results.length > 0 ? (
               <div className="space-y-1">
                 {results.map(player => (
@@ -242,7 +262,7 @@ function GlobalSearchContent({ variant = 'full' }: Props) {
                   </button>
                 </div>
               </div>
-            ) : query.length >= 3 ? (
+            ) : pickResults.length > 0 ? null : query.length >= 3 ? (
               <div className="p-10 text-center flex flex-col items-center justify-center">
                 <div className="w-12 h-12 bg-slate-100 rounded-full flex items-center justify-center mb-3">
                   <svg className="w-6 h-6 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16l2.879-2.879m0 0a3 3 0 104.243-4.242 3 3 0 00-4.243 4.242zM21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
@@ -263,7 +283,7 @@ function GlobalSearchContent({ variant = 'full' }: Props) {
               </div>
             ) : (
               <div className="p-8 text-center text-slate-400 text-sm">
-                Type at least 3 characters to search the local database.
+                Type at least 3 characters to search players, or a pick like 1st overall.
               </div>
             )}
           </div>
@@ -286,5 +306,34 @@ function GlobalSearchContent({ variant = 'full' }: Props) {
         />
       )}
     </>
+  );
+}
+/** The Picks group: each pick with its position, its owner, and Trade when the viewer can offer for it. */
+function PickResults({ picks, onPick }: { picks: PickResult[]; onPick: () => void }) {
+  return (
+    <section aria-label="Draft picks" className="mb-3">
+      <h3 className="px-3 pt-1 pb-1.5 text-xs font-bold uppercase tracking-widest text-slate-500">Picks</h3>
+      <ul className="space-y-1">
+        {picks.map((pick) => (
+          <li key={pick.id} className="flex items-center gap-3 rounded-xl border border-transparent p-3 hover:border-slate-200 hover:bg-white hover:shadow-sm">
+            <Link href={`/teams/${pick.currentTeamId}/draft-picks`} onClick={onPick} className="min-w-0 flex-1 group">
+              <span className="block font-bold text-slate-900 group-hover:text-blue-600">{pick.name}</span>
+              <span className="block text-xs text-slate-500">Owned by {pick.currentTeamName}</span>
+            </Link>
+            {pick.action === 'trade' && (
+              <Link
+                href={`/trades/build?addPick=${pick.id}`}
+                onClick={onPick}
+                className="flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border border-blue-100 bg-blue-50 px-3 text-xs font-bold text-blue-600 shadow-sm transition-colors hover:bg-blue-600 hover:text-white"
+              >
+                <ArrowRightLeft size={14} aria-hidden="true" /> Propose trade
+              </Link>
+            )}
+            {pick.action === 'locked' && <TradeProposedBadge tradeId={pick.pendingTradeId} className="shrink-0 rounded-lg py-1.5 text-xs" />}
+            {pick.action === 'closed' && <span className="shrink-0 text-xs font-bold text-slate-500">Trade closed</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

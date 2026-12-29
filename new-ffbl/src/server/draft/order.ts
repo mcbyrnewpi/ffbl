@@ -7,6 +7,7 @@ import { prisma } from '@/lib/prisma';
 import { isCommish, type Viewer } from '@/server/auth';
 import { badRequest, conflict, forbidden } from '@/server/http';
 import { loadLeagueState } from '@/server/season/load';
+import { draftSlots, type DraftSlots } from '@/lib/picks';
 import { draftRanks } from '@/server/season/standings';
 
 type Db = Parameters<Parameters<typeof prisma.$transaction>[0]>[0] | typeof prisma;
@@ -45,6 +46,19 @@ export async function loadDraftOrder(db: Db = prisma): Promise<DraftOrder> {
     locked: await lockedReason(db, year, league.draftYear, league.draftOpen),
     teams: ordered.map((t) => ({ teamId: t.id, teamName: t.name, rank: rank.get(t.id) ?? null })),
   };
+}
+
+/**
+ * Each team's estimated slot in the next draft, for showing "est. pick #7" before the order is
+ * saved (5d). Saved picks carry their own number, so this only fills the gap before saving.
+ */
+export async function loadDraftSlots(db: Db = prisma): Promise<DraftSlots | null> {
+  const league = await loadLeagueState(db);
+  const [teams, standings] = await Promise.all([
+    db.team.findMany({ select: { id: true, name: true } }),
+    db.seasonStanding.findMany({ where: { year: league.standingsYear }, select: { teamId: true, regularSeasonRank: true, finalRank: true } }),
+  ]);
+  return draftSlots(league.draftYear, teams, draftRanks(standings).rank);
 }
 
 /**

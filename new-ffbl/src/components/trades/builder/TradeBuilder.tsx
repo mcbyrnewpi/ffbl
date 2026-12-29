@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, ArrowLeft, Plus, Search, X } from 'lucide-react';
-import { pickName, pickTradeName } from '@/lib/picks';
+import { pickMatches, pickName, pickSpotText, pickTradeName } from '@/lib/picks';
 import { addAsset, addTeam, onlyLevels, receiversFor, removeAsset, removeTeam, rosterImpact, yourMoves, type AssetKind, type TradeDraft } from '@/lib/trade-draft';
 import { fetchLevelOptions } from '@/lib/level-options';
 import type { LevelOption } from '@/server/roster/eligibility';
@@ -104,7 +104,7 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
   const nameOf = (kind: AssetKind, id: string) => {
     if (kind === 'PLAYER') return players.find((p) => p.id === id)?.name ?? 'Unknown player';
     const k = picks.find((p) => p.id === id);
-    return k ? pickTradeName(k, teamName(k.originalTeamId)) : 'Unknown pick';
+    return k ? pickTradeName(k, teamName(k.originalTeamId), k.spot) : 'Unknown pick';
   };
 
   // What the list shows for the team being browsed.
@@ -130,11 +130,11 @@ export default function TradeBuilder({ viewerTeamId, teams, players, picks, sett
       (filter === 'ALL' || filter === 'PICKS') && position === 'All'
         ? picks
             .filter((k) => k.currentTeamId === browsing)
-            .filter((k) => !q || pickName(k).includes(q))
+            .filter((k) => !q || pickMatches(q, { ...k, originalTeamName: teamName(k.originalTeamId), currentTeamName: teamName(k.currentTeamId) }))
             .map((k) => ({
               kind: 'PICK',
               id: k.id,
-              name: pickName(k),
+              name: k.spot ? `${pickName(k)} · ${pickSpotText(k.spot)}` : pickName(k),
               detail: k.originalTeamId === k.currentTeamId ? 'Own pick' : `via ${teamName(k.originalTeamId)}`,
               isTradeLocked: k.isTradeLocked,
               pendingTradeId: k.pendingTradeId,

@@ -143,7 +143,7 @@ describe('makePick', () => {
 
     expect(await refusal(draft(viewer(A), { draftPickId: first, playerId: await freeAgent() }))).toEqual({
       status: 409,
-      message: "Bridge Four's 2027 1st is in a trade every team has approved. It can be used once that trade completes or expires, or the commissioner can make this pick.",
+      message: "Bridge Four's 2027 1st · pick #1 is in a trade every team has approved. It can be used once that trade completes or expires, or the commissioner can make this pick.",
     });
     await draft(commish, { draftPickId: first, playerId: await freeAgent() });
     expect((await prisma.trade.findUniqueOrThrow({ where: { id: trade.id } })).status).toBe('CANCELLED');
@@ -216,7 +216,7 @@ describe('forfeiting a pick (docked as a punishment)', () => {
       type: 'FORFEIT_PICK',
       teamId: A.teamId,
       actorUserId: commish.id,
-      details: `Bridge Four's 2027 1st forfeited: ${reason}`,
+      details: `Bridge Four's 2027 1st · pick #1 forfeited: ${reason}`,
     });
   });
 

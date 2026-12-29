@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/prisma';
 import type { Viewer } from '@/server/auth';
 import { makeLeagueSettings, makeManager, makePick, makePlayer, makeSeason, makeTeam, makeUser } from '@/server/test/factories';
-import { loadDraftOrder, saveDraftOrder } from './order';
+import { loadDraftOrder, loadDraftSlots, saveDraftOrder } from './order';
 
 const commish = async (): Promise<Viewer> => ({ id: (await makeUser({ role: 'COMMISH' })).id, role: 'COMMISH', teamId: null, isPrimaryManager: false });
 
@@ -59,6 +59,15 @@ describe('loadDraftOrder', () => {
     const order = await loadDraftOrder();
     expect(order.saved).toBe(true);
     expect(order.teams.map((t) => t.teamId)).toEqual([c.id, a.id, b.id]);
+  });
+});
+
+describe('loadDraftSlots', () => {
+  it('estimates the next draft from the standings, worst first, once every team has a rank', async () => {
+    const { a, b, c } = await league();
+    expect(await loadDraftSlots()).toBeNull();
+    await prisma.seasonStanding.create({ data: { year: 2026, teamId: c.id, teamName: c.name, regularSeasonRank: 3, wins: 70, losses: 92 } });
+    expect(await loadDraftSlots()).toEqual({ year: 2027, teamCount: 3, slot: new Map([[c.id, 1], [b.id, 2], [a.id, 3]]) });
   });
 });
 

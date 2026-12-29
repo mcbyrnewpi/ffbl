@@ -13,7 +13,8 @@ import { checkLimits, countRoster } from '@/server/roster/limits';
 import { assertNotCommitted, assertOwned, cancelConflictingTrades } from './commitments';
 import { recomputeLocks, tradeLockIds } from './locks';
 import { applyMoves, applyPlacements, findMoveProblem } from './moves';
-import { pickTradeName } from '@/lib/picks';
+import { pickSpot, pickTradeName } from '@/lib/picks';
+import { loadDraftSlots } from '@/server/draft/order';
 import { projectRoster } from './projection';
 import {
   movePlayerIds,
@@ -87,7 +88,7 @@ const closed = (status: TradeStatus) =>
   conflict(status === TradeStatus.EXPIRED ? 'This offer has expired.' : `This trade is already ${status}.`);
 
 
-/** The names as they are now, one per asset in order, so old trades read as they happened. */
+/** The names as they are now, one per asset in order, so old trades read as they happened. A pick's name carries its draft position. */
 async function nameSnapshots(
   tx: Prisma.TransactionClient,
   assets: Pick<TradeAssetInput, 'fromTeamId' | 'toTeamId' | 'playerId' | 'draftPickId'>[],
@@ -106,7 +107,9 @@ async function nameSnapshots(
   });
   const teamName = new Map(teams.map((t) => [t.id, t.name]));
   const playerName = new Map(players.map((p) => [p.id, `${p.firstName} ${p.lastName}`]));
-  const pickName = new Map(picks.map((p) => [p.id, pickTradeName(p, p.originalOwner.name)]));
+  // The position as both sides saw it, estimate included (owner, 2026-12-29).
+  const slots = picks.length > 0 ? await loadDraftSlots(tx) : null;
+  const pickName = new Map(picks.map((p) => [p.id, pickTradeName(p, p.originalOwner.name, pickSpot(p, slots))]));
 
   return assets.map((a) => ({
     fromTeamNameSnapshot: teamName.get(a.fromTeamId) ?? 'Unknown Team',

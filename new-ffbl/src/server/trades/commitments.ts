@@ -75,7 +75,7 @@ export async function assertNotCommitted(
   } else {
     const pick = await tx.draftPick.findUniqueOrThrow({
       where: { id: pickId },
-      select: { year: true, round: true, currentOwnerId: true, originalOwner: { select: { name: true } } },
+      select: { year: true, round: true, pickNumber: true, currentOwnerId: true, originalOwner: { select: { name: true } } },
     });
     label = pickTradeName(pick, pick.originalOwner.name);
     ownerId = pick.currentOwnerId;

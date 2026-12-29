@@ -2,8 +2,11 @@
 import Link from 'next/link';
 import { ArrowRightLeft, Ban, CalendarOff } from 'lucide-react';
 import TradeProposedBadge from '@/components/trades/TradeProposedBadge';
-import { pickAction, pickLabel, pickName } from '@/lib/picks';
+import { pickAction, pickLabel, pickName, pickSpotText, type PickSpot } from '@/lib/picks';
 import ForfeitPickControl from './ForfeitPickControl';
+
+// On its own line the position reads as a label: "Pick #46", "Est. pick #46".
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 type PickRow = {
   id: string;
@@ -17,6 +20,8 @@ type PickRow = {
   pendingTradeId: string | null;
   forfeitedAt: Date | null;
   forfeitReason: string | null;
+  /** Where it falls in its draft; null for a later draft. */
+  spot?: PickSpot | null;
 };
 
 interface Props {
@@ -93,6 +98,7 @@ export default function DraftPicksTable({ picks, viewerTeamId, deadlinePassed, i
               <tr key={pick.id} className="hover:bg-slate-50 transition-colors">
                 <td className="px-4 md:px-6 py-3 md:py-4 font-black text-slate-900">
                   {pickLabel(pick, pick.originalOwner?.name)}
+                  {pick.spot && <p className="mt-0.5 text-xs font-semibold text-slate-500">{capitalize(pickSpotText(pick.spot))}</p>}
                   {pick.forfeitedAt && (
                     <p className="mt-1 flex items-start gap-1.5 text-xs font-semibold text-slate-600">
                       <Ban size={14} className="mt-px shrink-0" aria-hidden="true" />

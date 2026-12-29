@@ -2,6 +2,8 @@
 // the list shows (position, level, age, prospect rank, one season stat line), never the stored
 // MLB profile. The stat line comes straight from Postgres: `jsonb_path_query_first` returns
 // only each player's season split, so the server doesn't read every profile either.
+import { pickSpot, type PickSpot } from '@/lib/picks';
+import { loadDraftSlots } from '@/server/draft/order';
 import { Prisma, type Level, type Status } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { canViewTrade, type Viewer } from '@/server/auth';
@@ -40,6 +42,8 @@ export type BuilderPick = {
   currentTeamId: string;
   isTradeLocked: boolean;
   pendingTradeId: string | null;
+  /** Where it falls in its draft: saved, estimated, or null for a later draft. */
+  spot: PickSpot | null;
 };
 
 export type BuilderAsset = { kind: 'PLAYER' | 'PICK'; id: string; fromTeamId: string; toTeamId: string };
@@ -66,16 +70,17 @@ export async function loadBuilderData(viewer: Viewer | null, opts: { counterTrad
     : null;
   const counter = counterTrade && counterTrade.status === 'PENDING' && canViewTrade(viewer, counterTrade) ? counterTrade : null;
 
-  const [teams, picks, settings, locks, league] = await Promise.all([
+  const [teams, picks, settings, locks, league, slots] = await Promise.all([
     prisma.team.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     prisma.draftPick.findMany({
       where: { playerId: null, forfeitedAt: null }, // used and forfeited picks can't be traded
-      select: { id: true, year: true, round: true, originalOwnerId: true, currentOwnerId: true },
+      select: { id: true, year: true, round: true, pickNumber: true, originalOwnerId: true, currentOwnerId: true },
       orderBy: [{ year: 'asc' }, { round: 'asc' }],
     }),
     prisma.leagueSettings.findUnique({ where: { id: 1 } }),
     lockView(viewer, now, counter?.id),
     loadLeagueState(),
+    loadDraftSlots(),
   ]);
   const players = await loadPlayerRows({ rostered: true }, locks, now);
 
@@ -91,6 +96,7 @@ export async function loadBuilderData(viewer: Viewer | null, opts: { counterTrad
       currentTeamId: k.currentOwnerId,
       isTradeLocked: locks.locked.picks.has(k.id),
       pendingTradeId: locks.pickLink.get(k.id) ?? null,
+      spot: pickSpot(k, slots),
     })),
     settings: movesSettings(settings),
     deadlinePassed: deadlinePassed(league, now),
