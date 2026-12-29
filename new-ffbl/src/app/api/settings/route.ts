@@ -104,6 +104,13 @@ export async function PATCH(request: Request) {
       updateData.futureDraftYears = years;
     }
 
+    for (const field of ['playoffTeams', 'consolationTeams'] as const) {
+      if (body[field] === undefined) continue;
+      const teams = parseInt(body[field]);
+      if (!(teams >= 0 && teams <= 32)) return NextResponse.json({ error: "Playoff and consolation teams must be between 0 and 32." }, { status: 400 });
+      updateData[field] = teams;
+    }
+
     // Roster Limits
     if (body.mlbLimit !== undefined) updateData.mlbLimit = parseInt(body.mlbLimit);
     if (body.aaaLimit !== undefined) updateData.aaaLimit = parseInt(body.aaaLimit);

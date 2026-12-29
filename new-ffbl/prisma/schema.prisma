@@ -825,6 +825,10 @@ model LeagueSettings {
   // How many drafts past the active season's own have picks, so teams can trade them. End season
   // creates any that are missing (server/season/picks.ts).
   futureDraftYears Int @default(1)
+  // The Final standings view's tiers: playoff teams, then consolation, then the rest
+  // (server/season/standings-view.ts).
+  playoffTeams     Int @default(6)
+  consolationTeams Int @default(6)
 
   updatedAt DateTime @updatedAt
 }

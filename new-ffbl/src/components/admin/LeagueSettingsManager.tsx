@@ -107,6 +107,26 @@ export default function LeagueSettingsManager() {
             />
             <p className="text-xs text-slate-500 mt-1.5">Drafts after this season&apos;s that teams can trade picks in. End season creates them.</p>
           </div>
+          <fieldset className="mt-4 pt-4 border-t border-slate-100">
+            <legend className="sr-only">Final standings tiers</legend>
+            <div className="flex flex-wrap gap-6">
+              {([['playoffTeams', 'Playoff teams'], ['consolationTeams', 'Consolation teams']] as const).map(([field, label]) => (
+                <div key={field}>
+                  <label htmlFor={field} className="block text-xs font-bold text-slate-600 mb-1.5">{label}</label>
+                  <input
+                    id={field}
+                    type="number"
+                    min={0}
+                    max={32}
+                    value={settings?.[field] ?? 6}
+                    onChange={(e) => setSettings({ ...settings, [field]: parseInt(e.target.value) })}
+                    className="w-24 h-11 px-3 border border-slate-200 rounded-lg text-slate-900 font-bold bg-white focus:ring-2 focus:ring-blue-500 outline-none shadow-sm"
+                  />
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-slate-500 mt-1.5">How the Final standings split into tiers. Everyone after consolation is in the bottom tier.</p>
+          </fieldset>
         </div>
       </div>
 

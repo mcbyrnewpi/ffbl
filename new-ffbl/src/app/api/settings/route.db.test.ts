@@ -24,6 +24,12 @@ describe('/api/settings with an active season', () => {
     expect(body).not.toHaveProperty('currentSeason');
   });
 
+  it('saves the Final standings tier sizes, within 0 to 32', async () => {
+    expect((await patch({ playoffTeams: 4, consolationTeams: 8 })).status).toBe(200);
+    expect(await prisma.leagueSettings.findUniqueOrThrow({ where: { id: 1 } })).toMatchObject({ playoffTeams: 4, consolationTeams: 8 });
+    expect((await patch({ playoffTeams: 40 })).status).toBe(400);
+  });
+
   it('stores the trade deadline on the active season', async () => {
     expect((await patch({ tradeDeadline: '2027-08-01T00:00:00.000Z' })).status).toBe(200);
     expect((await prisma.season.findUniqueOrThrow({ where: { year: 2027 } })).tradeDeadline).toEqual(new Date('2027-08-01T00:00:00Z'));

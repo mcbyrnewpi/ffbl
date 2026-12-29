@@ -1,7 +1,8 @@
 // src/components/dashboard/StandingsWidget.tsx
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
-import StandingsTables from '@/components/standings/StandingsTables';
+import DivisionTables from '@/components/standings/StandingsTables';
+import { loadDivisions } from '@/server/season/divisions-save';
 import { loadLeagueState } from '@/server/season/load';
 
 export default async function StandingsWidget() {
@@ -21,7 +22,7 @@ export default async function StandingsWidget() {
           Full standings
         </Link>
       </div>
-      <StandingsTables rows={standingsData} year={year} />
+      <DivisionTables rows={standingsData} year={year} order={(await loadDivisions(year)).names} />
     </div>
   );
 }
