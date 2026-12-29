@@ -7,13 +7,14 @@ import { prisma } from '@/lib/prisma';
 import { requireCommish } from '@/server/auth';
 import { parseBody, route } from '@/server/http';
 import { loadLeagueState } from '@/server/season/load';
+import { loadDivisions } from '@/server/season/divisions-save';
 import { saveStandings } from '@/server/season/standings-save';
 
 export const GET = route(async (req: Request) => {
   const queryYear = Number(new URL(req.url).searchParams.get('year'));
   const year = Number.isInteger(queryYear) && queryYear > 0 ? queryYear : (await loadLeagueState()).standingsYear;
-  const standings = await prisma.seasonStanding.findMany({ where: { year }, orderBy: { regularSeasonRank: 'asc' } });
-  return NextResponse.json({ standings, year });
+  const [standings, divisions] = await Promise.all([prisma.seasonStanding.findMany({ where: { year }, orderBy: { regularSeasonRank: 'asc' } }), loadDivisions(year)]);
+  return NextResponse.json({ standings, year, divisions });
 });
 
 const count = z.coerce.number().int().min(0).max(500);

@@ -2,6 +2,7 @@
 import { prisma } from '@/lib/prisma';
 import { isCommish, type Viewer } from '@/server/auth';
 import { badRequest, forbidden } from '@/server/http';
+import { loadDivisions } from './divisions-save';
 import { ensureSeason } from './load';
 import { rankProblems, winPct, type StandingInput } from './standings';
 
@@ -12,6 +13,10 @@ export async function saveStandings(viewer: Viewer, input: { year: number; rows:
   if (problems.length) throw badRequest(problems.join(' '));
   await prisma.$transaction(async (tx) => {
     await ensureSeason(tx, input.year);
+    // Once the season has divisions, every team picks one of them.
+    const { names } = await loadDivisions(input.year, tx);
+    const outside = names.length ? input.rows.filter((r) => !r.division || !names.includes(r.division)) : [];
+    if (outside.length) throw badRequest(`Choose one of the ${input.year} divisions for ${outside.map((r) => r.teamName).join(', ')}.`);
     for (const r of input.rows) {
       const data = {
         teamName: r.teamName,

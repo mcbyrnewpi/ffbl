@@ -755,6 +755,9 @@ model Season {
   tradeDeadline  DateTime?
   startedAt      DateTime?
   endedAt        DateTime?
+  // This season's division names, in order (Commish Center → Standings). Empty for older seasons,
+  // whose names come from their standings rows (server/season/divisions.ts).
+  divisions      String[]    @default([])
   activeFor      LeagueSettings[] @relation("ActiveSeason")
 
   updatedAt DateTime @updatedAt

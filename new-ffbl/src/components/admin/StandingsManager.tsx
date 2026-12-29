@@ -7,7 +7,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, Calendar, CheckCircle2, ListOrdered, Loader2, Save } from 'lucide-react';
+import type { SeasonDivisions } from '@/server/season/divisions-save';
 import { autoRank, rankProblems, type StandingInput } from '@/server/season/standings';
+import DivisionsEditor from './DivisionsEditor';
 
 type Row = { teamId: string; teamName: string; division: string; wins: string; losses: string; ties: string; regularSeasonRank: string; finalRank: string; isPlayoffTeam: boolean };
 type Saved = { teamId: string; division: string | null; wins: number; losses: number; ties: number; regularSeasonRank: number; finalRank: number | null; isPlayoffTeam: boolean };
@@ -32,7 +34,7 @@ const bySeasonRank = (rows: Row[]) =>
 async function fetchYear(year: number | null) {
   const [standingsRes, teamsRes] = await Promise.all([fetch(`/api/admin/standings${year ? `?year=${year}` : ''}`), fetch('/api/teams')]);
   if (!standingsRes.ok || !teamsRes.ok) throw new Error('Could not load standings.');
-  const data: { year: number; standings: Saved[] } = await standingsRes.json();
+  const data: { year: number; standings: Saved[]; divisions: SeasonDivisions } = await standingsRes.json();
   const teams: { id: string; name: string }[] = await teamsRes.json();
   const saved = new Map(data.standings.map((s) => [s.teamId, s]));
   const rows = teams.map((t): Row => {
@@ -40,7 +42,7 @@ async function fetchYear(year: number | null) {
     return {
       teamId: t.id,
       teamName: t.name,
-      division: s?.division ?? '',
+      division: s?.division ?? data.divisions.byTeam[t.id] ?? '',
       wins: String(s?.wins ?? 0),
       losses: String(s?.losses ?? 0),
       ties: String(s?.ties ?? 0),
@@ -49,13 +51,14 @@ async function fetchYear(year: number | null) {
       isPlayoffTeam: s?.isPlayoffTeam ?? false,
     };
   });
-  return { year: data.year, rows: bySeasonRank(rows) };
+  return { year: data.year, rows: bySeasonRank(rows), divisions: data.divisions.names };
 }
 
 export default function StandingsManager() {
   const router = useRouter();
   const [year, setYear] = useState<number | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
+  const [divisions, setDivisions] = useState<string[]>([]);
   const [fetching, setFetching] = useState(true);
   const [saving, setSaving] = useState(false);
   const [tried, setTried] = useState(false);
@@ -69,6 +72,7 @@ export default function StandingsManager() {
       .then((data) => {
         setYear(data.year);
         setRows(data.rows);
+        setDivisions(data.divisions);
       })
       .catch((err: Error) => setMessage({ kind: 'error', text: err.message }))
       .finally(() => setFetching(false));
@@ -79,6 +83,7 @@ export default function StandingsManager() {
       .then((data) => {
         setYear(data.year);
         setRows(data.rows);
+        setDivisions(data.divisions);
       })
       .catch((err: Error) => setMessage({ kind: 'error', text: err.message }))
       .finally(() => setFetching(false));
@@ -171,6 +176,18 @@ export default function StandingsManager() {
         </div>
       </div>
 
+      {year && !fetching && (
+        <DivisionsEditor
+          key={year}
+          year={year}
+          names={divisions}
+          onSaved={(names, renames) => {
+            setDivisions(names);
+            setRows((prev) => prev.map((r) => (renames.has(r.division) ? { ...r, division: renames.get(r.division)! } : r)));
+          }}
+        />
+      )}
+
       <div className="relative overflow-x-auto p-4">
         {fetching && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/80 backdrop-blur-sm">
@@ -209,14 +226,19 @@ export default function StandingsManager() {
                 ))}
                 <td className="px-4 py-3 font-bold text-slate-900">{team.teamName}</td>
                 <td className="px-2 py-3">
-                  <input
-                    type="text"
-                    placeholder="e.g. Legends"
+                  <select
                     value={team.division}
                     aria-label={`${team.teamName} division`}
                     onChange={(e) => change(team.teamId, 'division', e.target.value)}
-                    className={`${input} text-left text-sm font-medium`}
-                  />
+                    className={`${input} min-h-10 text-left text-sm font-medium`}
+                  >
+                    <option value="">{divisions.length ? 'Choose…' : 'Add divisions above'}</option>
+                    {divisions.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
                 </td>
                 {(['wins', 'losses', 'ties'] as const).map((field) => (
                   <td key={field} className="px-2 py-3 text-center">
