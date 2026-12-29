@@ -51,6 +51,7 @@ export default function CommishCenter() {
   const TabButton = ({ id, label, icon: Icon }: { id: TabType, label: string, icon: any }) => (
     <button
       onClick={() => setActiveTab(id)}
+      data-leaves-view={activeTab === id ? undefined : ''}
       className={`flex items-center gap-2 px-6 py-3 text-sm font-bold transition-all border-b-2 whitespace-nowrap ${
         activeTab === id ? 'border-blue-600 text-blue-600 bg-blue-50/50' : 'border-transparent text-slate-500 hover:text-slate-700 hover:bg-slate-50'
       }`}

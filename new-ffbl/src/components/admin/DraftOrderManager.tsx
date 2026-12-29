@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Gavel, GripVertical, Loader2, Lock, RotateCcw, Save } from "lucide-react";
 import type { DraftOrder, DraftOrderTeam } from "@/server/draft/order";
+import { useLeaveGuard } from "@/components/ui/useLeaveGuard";
 import { 
   DndContext, 
   closestCenter,
@@ -89,12 +90,7 @@ export default function DraftOrderManager() {
   const dirty = order !== null && !sameOrder(teams, order.teams);
 
   // Leaving the page (refresh, close, typed URL) with unsaved drags asks first.
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  useLeaveGuard(dirty, 'The draft order has unsaved changes. Leave without saving?');
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
