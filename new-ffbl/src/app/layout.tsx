@@ -15,7 +15,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           
           <SideNav />
 
-          <main className="flex-1 w-full">
+          <main className="flex-1 w-full min-w-0">
             {children}
           </main>
 
