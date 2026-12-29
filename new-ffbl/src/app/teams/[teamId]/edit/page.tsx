@@ -6,10 +6,12 @@ import { useRouter } from 'next/navigation';
 import { Save, ArrowLeft, Loader2, Shield, Sprout, Quote, Users, Mail, Crown, Send, UserMinus } from 'lucide-react';
 import LogoUploadWidget from '@/components/ui/LogoUploadWidget';
 import { useSession } from 'next-auth/react';
+import { useCommishMode } from '@/components/auth/CommishMode';
 
 export default function EditTeamPage({ params }: { params: Promise<{ teamId: string }> }) {
   const router = useRouter();
   const { data: session } = useSession();
+  const { actsAsCommish } = useCommishMode();
   const currentUser = session?.user as any;
   
   const resolvedParams = use(params);
@@ -142,7 +144,7 @@ export default function EditTeamPage({ params }: { params: Promise<{ teamId: str
 
   if (!team) return <div className="text-center py-12 text-slate-500">Team not found.</div>;
 
-  const isPrimaryOrCommish = currentUser?.role === 'COMMISH' || currentUser?.role === 'ADMIN' || (currentUser?.teamId === teamId && currentUser?.isPrimaryManager);
+  const isPrimaryOrCommish = actsAsCommish || (currentUser?.teamId === teamId && currentUser?.isPrimaryManager);
 
   return (
     <div className="max-w-5xl mx-auto py-8 px-4">
@@ -366,7 +368,7 @@ export default function EditTeamPage({ params }: { params: Promise<{ teamId: str
                       )}
                       
                       {/* Commish Only Delete Button */}
-                      {(currentUser?.role === 'COMMISH' || currentUser?.role === 'ADMIN') && manager.id !== currentUser?.id && (
+                      {actsAsCommish && manager.id !== currentUser?.id && (
                         <button
                           type="button"
                           onClick={async () => {

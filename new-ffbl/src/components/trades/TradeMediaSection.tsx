@@ -2,6 +2,7 @@
 "use client";
 
 import { useState } from 'react';
+import { useCommishMode } from '@/components/auth/CommishMode';
 import { useSession } from 'next-auth/react';
 import { Bot, LineChart, Glasses, MessageSquareWarning, ChevronDown, RotateCw, Zap, Mic, AlertCircle } from 'lucide-react';
 
@@ -11,7 +12,7 @@ export default function TradeMediaSection({ aiAnalysis, tradeId }: { aiAnalysis:
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
 
-  const isCommish = (session?.user as any)?.role === 'ADMIN' || (session?.user as any)?.role === 'COMMISH';
+  const { actsAsCommish: isCommish } = useCommishMode();
 
   const handleForceGenerate = async (useFastModel = false) => {
     setIsGenerating(true);

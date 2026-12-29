@@ -1,7 +1,8 @@
 // src/app/teams/[teamId]/page.tsx
 import { prisma } from '@/lib/prisma';
 import GlobalRosterContainer from '@/components/teams/GlobalRosterContainer';
-import { getViewer, isCommish } from '@/server/auth';
+import { getViewer } from '@/server/auth';
+import { actsAsCommish } from '@/server/commish-mode';
 import { loadUnplaced } from '@/server/roster/placement';
 import UnplacedSection from '@/components/teams/UnplacedSection';
 import { withTradeLocks } from '@/server/trades/lock-view';
@@ -36,7 +37,7 @@ export default async function TeamPage({ params }: { params: Promise<{ teamId: s
 
   return (
     <div className="animate-in fade-in duration-500">
-      <UnplacedSection teamId={team.id} view={unplaced} canPlace={isCommish(viewer) || myTeamId === teamId} />
+      <UnplacedSection teamId={team.id} view={unplaced} canPlace={(await actsAsCommish(viewer)) || myTeamId === teamId} />
       <GlobalRosterContainer 
         mlbActive={mlbActive} 
         naList={naList} 

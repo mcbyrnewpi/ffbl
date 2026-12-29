@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Users, LayoutDashboard, ArrowRightLeft, Shield, ShieldCheck, Search, Menu, X, LogOut, LogIn, ShieldAlert, Activity, BookOpen, Gavel, ListOrdered } from 'lucide-react';
 import GlobalSearch from './GlobalSearch';
+import { CommishModeSwitch } from '@/components/auth/CommishMode';
 import { useSession, signIn, signOut } from 'next-auth/react';
 
 export default function SideNav() {
@@ -92,6 +93,7 @@ export default function SideNav() {
                 >
                   <ShieldAlert size={18} /> Commish Center
                 </Link>
+                <CommishModeSwitch />
               </>
             )}
           </nav>
@@ -167,6 +169,7 @@ export default function SideNav() {
               >
                 <ShieldAlert size={18} /> Commish Center
               </Link>
+              <CommishModeSwitch />
             </>
           )}
         </nav>

@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { X, ArrowRightLeft, CalendarOff } from 'lucide-react'; // Added CalendarOff icon
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
+import { useCommishMode } from '@/components/auth/CommishMode';
 import BaseballCard from './BaseballCard';
 import AddPlayerMenu from './AddPlayerMenu';
 import TradeProposedBadge from '@/components/trades/TradeProposedBadge';
@@ -24,6 +25,7 @@ export default function PlayerCardModal({ isOpen, onClose, player }: PlayerCardM
   // Get the logged-in user's team context
   const { data: session } = useSession();
   const myTeamId = (session?.user as any)?.teamId;
+  const { actsAsCommish } = useCommishMode();
   
   const [isAdding, setIsAdding] = useState(false);
 
@@ -160,10 +162,10 @@ export default function PlayerCardModal({ isOpen, onClose, player }: PlayerCardM
                 />
               )}
 
-              {/* Scenario 4: User's Own Player -> Manage Options */}
-              {player.teamId === myTeamId && (
+              {/* Scenario 4: User's Own Player, or any rostered player in Commish Mode (5c) -> Manage Options */}
+              {player.teamId && (player.teamId === myTeamId || (actsAsCommish && !player.isTradeLocked)) && (
                 <div className="flex-1 flex flex-col justify-center bg-white rounded-xl shadow-xl p-1 border border-slate-200 [&>div]:w-full [&_button]:w-full [&_button]:py-2.5 [&_button]:flex [&_button]:justify-center [&_button]:font-bold">
-                  <PlayerActionMenu player={player} isMyTeam={true} dropUp={true} />
+                  <PlayerActionMenu player={player} isMyTeam={player.teamId === myTeamId} dropUp={true} />
                 </div>
               )}
 

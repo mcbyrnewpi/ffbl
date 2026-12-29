@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import DraftPicksTable from "@/components/teams/DraftPicksTable";
-import { getViewer, isCommish } from '@/server/auth';
+import { getViewer } from '@/server/auth';
+import { actsAsCommish } from '@/server/commish-mode';
 import { withPickTradeLocks } from '@/server/trades/lock-view';
 import { loadLeagueState } from '@/server/season/load';
 import { deadlinePassed } from '@/server/season/state';
@@ -37,7 +38,7 @@ export default async function DraftCapitalPage({ params }: { params: Promise<{ t
         picks={await withPickTradeLocks(picks, viewer, now)}
         viewerTeamId={viewer?.teamId ?? null}
         deadlinePassed={deadlinePassed(league, now)}
-        isCommish={isCommish(viewer)}
+        isCommish={await actsAsCommish(viewer)}
       />
       
     </div>

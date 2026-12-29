@@ -276,6 +276,8 @@ The results are stored in `Trade.aiAnalysis`. The trade page shows all four take
 
 Writes require `COMMISH` or `ADMIN`.
 
+**Commissioner mode** ("Commish Mode" on screen; PLAN 5c; `lib/commish-mode.ts`, `server/commish-mode.ts`, `components/auth/CommishMode.tsx`) is a per-browser switch under Commish Center in the side nav, off by default and kept in a cookie so server-rendered pages read it too. Off, a commissioner sees what a manager of their own team sees: no Settings, Dock pick or Place players on other teams, no draft start, pause, undo or "Make pick for", no trade-media regenerate, other teams' trade notes and limit notes hidden, and "Adds closed" during compliance. On, those come back, other teams' players get the Manage menu (level moves, IL, drop, plus Propose trade) on rosters, in search and on player cards, and a banner shows on every page. Pages decide with `actsAsCommish` / `useCommishMode().actsAsCommish`; permission checks in the API keep using `isCommish`, so this guards against slips and is not a security boundary. The Commish Center itself ignores it.
+
 ---
 
 ## Email behaviour

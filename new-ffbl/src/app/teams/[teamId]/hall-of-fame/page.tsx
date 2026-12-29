@@ -1,5 +1,6 @@
 // src/app/teams/[teamId]/hall-of-fame/page.tsx
 import Image from 'next/image';
+import { actsAsCommish } from '@/server/commish-mode';
 import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/server/auth-options';
@@ -43,7 +44,7 @@ export default async function HallOfFamePage({ params }: { params: Promise<{ tea
   const session = await getServerSession(authOptions);
   const userRole = (session?.user as any)?.role;
   const userTeamId = (session?.user as any)?.teamId;
-  const canInduct = userTeamId === teamId || userRole === 'COMMISH' || userRole === 'ADMIN';
+  const canInduct = userTeamId === teamId || (await actsAsCommish(userRole ? { role: userRole } : null));
 
   // 2. Fetch the Data
   const inductees = await prisma.teamHallOfFame.findMany({

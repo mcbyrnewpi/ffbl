@@ -1,8 +1,9 @@
 import { notFound } from 'next/navigation';
-import { getViewer, isCommish } from '@/server/auth';
+import { getViewer } from '@/server/auth';
+import { actsAsCommish } from '@/server/commish-mode';
 
 // Server-side gate for the client-rendered edit page: only the team's managers and
-// the commissioner can open it. Saving is still checked again by each API route.
+// the commissioner (in commissioner mode, 5c) can open it. Saving is still checked again by each API route.
 export default async function EditTeamLayout({
   children,
   params,
@@ -13,7 +14,7 @@ export default async function EditTeamLayout({
   const { teamId } = await params;
   const viewer = await getViewer();
 
-  const canOpen = isCommish(viewer) || (viewer !== null && viewer.teamId === teamId);
+  const canOpen = (await actsAsCommish(viewer)) || (viewer !== null && viewer.teamId === teamId);
   if (!canOpen) notFound();
 
   return children;

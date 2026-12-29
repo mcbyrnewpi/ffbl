@@ -2,7 +2,8 @@
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { canViewTrade, getViewer, isCommish } from '@/server/auth';
+import { canViewTrade, getViewer } from '@/server/auth';
+import { actsAsCommish } from '@/server/commish-mode';
 import TradeSummary, { type SummaryTeam } from '@/components/trades/TradeSummary';
 import TradeFlowDiagram from '@/components/trades/TradeFlowDiagram';
 import { summaryRow } from '@/server/trades/summary-rows';
@@ -118,7 +119,7 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
       : null;
 
   // The proposer's note: negotiation talk, so only for the teams in the trade and the commissioner.
-  const note = canSeeTradeNote(viewer && { teamId: viewer.teamId, isCommish: isCommish(viewer) }, trade) ? await loadTradeNote(prisma, trade) : null;
+  const note = canSeeTradeNote(viewer && { teamId: viewer.teamId, isCommish: await actsAsCommish(viewer) }, trade) ? await loadTradeNote(prisma, trade) : null;
   const noteCard = note && (
     <figure className="rounded-xl border border-slate-200 bg-white px-4 py-3">
       <figcaption className="text-xs font-semibold text-slate-600">

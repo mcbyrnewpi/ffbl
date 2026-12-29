@@ -4,6 +4,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
+import { useCommishMode } from '@/components/auth/CommishMode';
 import { 
   ArrowRightLeft, 
   UserMinus, 
@@ -34,6 +35,9 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
   const router = useRouter();
   const { data: session } = useSession();
   const myTeamId = (session?.user as any)?.teamId;
+  // In Commish Mode (5c) another team's players get the Manage menu too; the server allows it.
+  const { actsAsCommish } = useCommishMode();
+  const managesOtherTeam = !isMyTeam && actsAsCommish && Boolean(player.teamId);
 
   const [isOpen, setIsOpen] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -79,7 +83,7 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
     }
   };
 
-  if (!myTeamId) return null;
+  if (!myTeamId && !managesOtherTeam) return null;
 
   // 🚨 STATE 1: FREE AGENT (Dropdown to select level)
   if (!player.teamId && addsClosed) {
@@ -131,7 +135,7 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
   }
 
   // 🚨 STATE 2: SOMEONE ELSE'S TEAM (WITH DEADLINE CHECK)
-  if (!isMyTeam) {
+  if (!isMyTeam && !managesOtherTeam) {
     if (isDeadlinePassed) {
       return (
         <div 
@@ -268,6 +272,11 @@ export default function PlayerActionMenu({ player, isMyTeam, dropUp = false }: P
               )}
 
               <div className="border-t border-slate-100 mt-1 pt-1">
+                {managesOtherTeam && !isDeadlinePassed && (
+                  <button onClick={() => router.push(`/trades/build?addPlayer=${player.id}`)} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-blue-700 hover:bg-blue-50 font-medium text-left">
+                    <ArrowRightLeft size={14} /> Propose trade
+                  </button>
+                )}
                 <button onClick={() => handleAction({ teamId: null })} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-600 hover:bg-red-50 font-medium text-left">
                   <UserMinus size={14} /> Drop Player
                 </button>

@@ -12,12 +12,13 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import DraftPickModal from "@/components/draft/DraftPickModal";
 import YearSelect from "@/components/season/YearSelect";
+import { useCommishMode } from '@/components/auth/CommishMode';
 
 export default function DraftRoom({ year }: { year: string | null }) {
   const { data: session } = useSession();
   const userTeamId = (session?.user as any)?.teamId;
-  const userRole = (session?.user as any)?.role;
-  const isCommish = userRole === 'COMMISH' || userRole === 'ADMIN';
+  // Commissioner controls (start, pause, undo, picking for a team) only in commissioner mode (5c).
+  const { actsAsCommish: isCommish } = useCommishMode();
   
   const router = useRouter();
 

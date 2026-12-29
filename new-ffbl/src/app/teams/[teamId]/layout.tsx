@@ -7,7 +7,7 @@ import TeamTabs from '@/components/teams/TeamTabs';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/server/auth-options';
 import SyncStatsButton from '@/components/teams/SyncStatsButton';
-import { isCommish } from '@/server/roles';
+import { actsAsCommish } from '@/server/commish-mode';
 import { teamLimitProblems } from '@/server/season/limits';
 import { OVER_LIMIT_ACTION } from '@/server/season/notices';
 
@@ -38,7 +38,9 @@ export default async function TeamLayout({ children, params }: { children: React
 
   const myManagerRecord = team.managers.find(m => m.id === userId);
   const isPrimaryManager = myManagerRecord?.isPrimaryManager === true;
-  const canEditTeam = isAdmin || (isMyTeam && isPrimaryManager);
+  // The commissioner's controls on other teams only show in commissioner mode (5c).
+  const asCommish = await actsAsCommish(userRole ? { role: userRole } : null);
+  const canEditTeam = asCommish || (isMyTeam && isPrimaryManager);
 
   // Extract Front Office Personnel
   const primaryManager = team.managers.find(m => m.isPrimaryManager) || team.managers[0];
@@ -53,7 +55,7 @@ export default async function TeamLayout({ children, params }: { children: React
   });
 
   // Over a limit while limits are on (5b.3): only the team's managers and the commissioner see it.
-  const limitProblems = isMyTeam || isCommish(userRole ? { role: userRole } : null) ? await teamLimitProblems(teamId) : [];
+  const limitProblems = isMyTeam || asCommish ? await teamLimitProblems(teamId) : [];
 
   const stats = {
     mlb: team.players.filter(p => p.level === 'MLB' && p.status === 'ACTIVE').length,

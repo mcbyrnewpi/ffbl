@@ -3,9 +3,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useSession } from 'next-auth/react';
-import type { Role, SeasonPhase } from '@prisma/client';
-import { isCommish } from '@/server/roles';
+import type { SeasonPhase } from '@prisma/client';
+import { useCommishMode } from '@/components/auth/CommishMode';
 import { addsClosed } from '@/server/season/state';
 
 // One request per page: a roster renders a menu per player.
@@ -13,13 +12,13 @@ let settingsPromise: Promise<{ phase?: SeasonPhase; tradeDeadline?: string | nul
 export const fetchLeagueSettings = () => (settingsPromise ??= fetch('/api/settings').then((res) => res.json()));
 
 export function useAddsClosed(): boolean {
-  const { data: session } = useSession();
-  const role = (session?.user as { role?: Role } | undefined)?.role;
+  // A commissioner may still add, but only shows it in commissioner mode (5c).
+  const { actsAsCommish } = useCommishMode();
   const [phase, setPhase] = useState<SeasonPhase | null>(null);
   useEffect(() => {
     fetchLeagueSettings()
       .then((s) => setPhase(s?.phase ?? null))
       .catch(() => setPhase(null));
   }, []);
-  return phase !== null && addsClosed(phase) && !(role && isCommish({ role }));
+  return phase !== null && addsClosed(phase) && !actsAsCommish;
 }
