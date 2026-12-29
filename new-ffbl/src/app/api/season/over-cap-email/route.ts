@@ -9,6 +9,5 @@ import { emailOverCapTeams } from '@/server/season/team-email';
 export const POST = route(async () => {
   await requireCommish();
   const { phase } = await loadLeagueState();
-  const emailed = await emailOverCapTeams(phase !== 'OFFSEASON');
-  return NextResponse.json({ emailed });
+  return NextResponse.json(await emailOverCapTeams(phase !== 'OFFSEASON'));
 });

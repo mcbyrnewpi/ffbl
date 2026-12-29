@@ -83,20 +83,34 @@ export default function LeagueStatusPanel() {
     await load();
   };
 
+  // Say so when the email service refused some, rather than only counting the ones sent.
+  const emailFailures = (data: { emailFailed?: number }) => {
+    if (data.emailFailed) setError(`${teamsText(data.emailFailed)} weren't emailed: the email service refused them. Use the email button below to try again.`);
+  };
+
   const startCompliance = async () => {
     const data = await post('/api/season/compliance', { emailOverCap: sendEmail });
-    if (data) await done(sendEmail ? `Compliance started. Emailed ${teamsText(data.emailed)}.` : 'Compliance started.');
+    if (data) {
+      await done(sendEmail ? `Compliance started. Emailed ${teamsText(data.emailed)}.` : 'Compliance started.');
+      emailFailures(data);
+    }
   };
 
   const setLimits = async (enforce: boolean) => {
     const data = await post('/api/season/limits', { enforce, emailOverLimit: sendEmail });
-    if (data) await done(enforce ? (sendEmail ? `Roster limits are on. Emailed ${teamsText(data.emailed)}.` : 'Roster limits are on.') : 'Roster limits are off.');
+    if (data) {
+      await done(enforce ? (sendEmail ? `Roster limits are on. Emailed ${teamsText(data.emailed)}.` : 'Roster limits are on.') : 'Roster limits are off.');
+      emailFailures(data);
+    }
   };
 
   const startSeason = async () => {
     const turnLimitsOn = flipLimits && !status?.state.limitsEnforced;
     const data = await post('/api/season/start', { turnLimitsOn, emailOverLimit: turnLimitsOn && sendEmail });
-    if (data) await done(turnLimitsOn && sendEmail ? `The season has started. Emailed ${teamsText(data.emailed)}.` : 'The season has started.');
+    if (data) {
+      await done(turnLimitsOn && sendEmail ? `The season has started. Emailed ${teamsText(data.emailed)}.` : 'The season has started.');
+      emailFailures(data);
+    }
   };
 
   const endSeason = async () => {
@@ -109,6 +123,7 @@ export default function LeagueStatusPanel() {
     if (data) {
       setConfirming(null);
       setNotice(`Emailed ${teamsText(data.emailed)}.`);
+      emailFailures(data);
     }
   };
 

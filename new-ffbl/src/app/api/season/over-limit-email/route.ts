@@ -8,5 +8,5 @@ import { emailOverLimitTeams } from '@/server/season/team-email';
 export const POST = route(async () => {
   await requireCommish();
   if (!(await loadLeagueState()).limitsEnforced) throw conflict('Roster limits are off, so no team is held to them.');
-  return NextResponse.json({ emailed: await emailOverLimitTeams() });
+  return NextResponse.json(await emailOverLimitTeams());
 });

@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireSession } from '@/server/auth';
 import { parseBody, route } from '@/server/http';
-import { emailOverCapTeams } from '@/server/season/team-email';
+import { NO_EMAIL, emailOverCapTeams } from '@/server/season/team-email';
 import { startCompliance } from '@/server/season/phase';
 
 const Body = z.object({ emailOverCap: z.boolean().default(false) });
@@ -13,6 +13,6 @@ export const POST = route(async (req: Request) => {
   const viewer = await requireSession();
   const { emailOverCap } = await parseBody(req, Body);
   const report = await startCompliance(viewer);
-  const emailed = emailOverCap ? await emailOverCapTeams(true) : 0;
-  return NextResponse.json({ report, emailed });
+  const email = emailOverCap ? await emailOverCapTeams(true) : NO_EMAIL;
+  return NextResponse.json({ report, ...email });
 });

@@ -1,9 +1,10 @@
 // Email every manager (primary and co-managers) of each team whose roster needs fixing: over the
 // offseason cap, or over a limit. The commissioner chooses to send these from the League status
-// panel. A failed email is logged and skipped, never thrown.
+// panel. They go in batches (email-batches.ts); a failed batch is logged and counted, never thrown.
 import { Resend } from 'resend';
 import { prisma } from '@/lib/prisma';
 import { RosterNoticeEmail } from '@/emails/RosterNoticeEmail';
+import { sendInBatches } from './email-batches';
 import { loadOverLimitTeams } from './limits';
 import { overCapNotice, overLimitNotice, type Notice } from './notices';
 import { loadComplianceReport } from './phase';
@@ -24,38 +25,30 @@ export async function managerCounts(teamIds: string[]): Promise<Record<string, n
 
 type TeamNotice = Notice & { teamId: string; teamName: string };
 
-/** Returns how many teams were emailed. */
-async function sendTeamNotices(notices: TeamNotice[]): Promise<number> {
-  if (notices.length === 0) return 0;
+/** How many teams were emailed, and how many weren't because the email service refused them. */
+export type EmailResult = { emailed: number; emailFailed: number };
+export const NO_EMAIL: EmailResult = { emailed: 0, emailFailed: 0 };
+
+async function sendTeamNotices(notices: TeamNotice[]): Promise<EmailResult> {
+  if (notices.length === 0) return NO_EMAIL;
   const resend = new Resend(process.env.RESEND_API_KEY);
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+  const from = process.env.EMAIL_FROM || 'FFBL Commissioner <onboarding@resend.dev>';
   const emails = await managerEmails(notices.map((n) => n.teamId));
-  let sent = 0;
-  for (const notice of notices) {
-    // Preview sends everything to one address.
+  // One email per team, to all its managers. Preview sends everything to one address.
+  const messages = notices.flatMap((notice) => {
     const to = process.env.TEST_EMAIL_OVERRIDE ? [process.env.TEST_EMAIL_OVERRIDE] : (emails.get(notice.teamId) ?? []);
-    if (to.length === 0) continue;
-    try {
-      const { error } = await resend.emails.send({
-        from: process.env.EMAIL_FROM || 'FFBL Commissioner <onboarding@resend.dev>',
-        to,
-        subject: notice.subject,
-        react: RosterNoticeEmail({ ...notice, appUrl }),
-      });
-      if (error) throw error;
-      sent += 1;
-    } catch (err) {
-      console.error(`Non-fatal error: failed to send "${notice.subject}" to ${notice.teamName}:`, err);
-    }
-  }
-  return sent;
+    return to.length ? [{ from, to, subject: notice.subject, react: RosterNoticeEmail({ ...notice, appUrl }) }] : [];
+  });
+  const { sent, failed } = await sendInBatches(messages, (batch) => resend.batch.send(batch));
+  return { emailed: sent, emailFailed: failed };
 }
 
-export async function emailOverCapTeams(afterCompliance: boolean): Promise<number> {
+export async function emailOverCapTeams(afterCompliance: boolean): Promise<EmailResult> {
   const { cap, rows } = await loadComplianceReport();
   return sendTeamNotices(rows.filter((r) => r.over > 0).map((r) => ({ ...r, ...overCapNotice({ ...r, cap, afterCompliance }) })));
 }
 
-export async function emailOverLimitTeams(): Promise<number> {
+export async function emailOverLimitTeams(): Promise<EmailResult> {
   return sendTeamNotices((await loadOverLimitTeams()).map((t) => ({ ...t, ...overLimitNotice(t) })));
 }

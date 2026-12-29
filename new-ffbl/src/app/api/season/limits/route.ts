@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { requireSession } from '@/server/auth';
 import { parseBody, route } from '@/server/http';
 import { setLimitsEnforced } from '@/server/season/limits';
-import { emailOverLimitTeams } from '@/server/season/team-email';
+import { NO_EMAIL, emailOverLimitTeams } from '@/server/season/team-email';
 
 const Body = z.object({ enforce: z.boolean(), emailOverLimit: z.boolean().default(false) });
 
@@ -14,6 +14,6 @@ export const POST = route(async (req: Request) => {
   const viewer = await requireSession();
   const { enforce, emailOverLimit } = await parseBody(req, Body);
   const overLimit = await setLimitsEnforced(viewer, enforce);
-  const emailed = enforce && emailOverLimit ? await emailOverLimitTeams() : 0;
-  return NextResponse.json({ overLimit, emailed });
+  const email = enforce && emailOverLimit ? await emailOverLimitTeams() : NO_EMAIL;
+  return NextResponse.json({ overLimit, ...email });
 });
