@@ -27,7 +27,7 @@ export type Suggestion = { mlbId: number; fullName: string; birthDate: string | 
 export type Match = { kind: 'link'; mlbId: number; by: 'birthdate' | 'name' } | { kind: 'review'; note: string; suggestions: Suggestion[] };
 
 /** `since`: the first season in the lists, for saying how far back they go. */
-export type PeopleIndex = { byId: Map<number, ListPerson>; bySurname: Map<string, ListPerson[]>; since: number };
+export type PeopleIndex = { byId: Map<number, ListPerson>; bySurname: Map<string, ListPerson[]>; byBirthdate: Map<string, ListPerson[]>; since: number };
 
 const MAX_SUGGESTIONS = 5;
 
@@ -40,7 +40,12 @@ export function indexPeople(people: Iterable<ListPerson>, since: number): People
     const keys = new Set([...surnameWords(p.lastName), ...surnameWords(p.useLastName)]);
     for (const k of keys) bySurname.set(k, [...(bySurname.get(k) ?? []), p]);
   }
-  return { byId, bySurname, since };
+  const byBirthdate = new Map<string, ListPerson[]>();
+  for (const p of byId.values()) {
+    const day = p.birthDate?.slice(0, 10);
+    if (day) byBirthdate.set(day, [...(byBirthdate.get(day) ?? []), p]);
+  }
+  return { byId, bySurname, byBirthdate, since };
 }
 
 const birthDay = (p: ListPerson) => p.birthDate?.slice(0, 10) ?? null;
@@ -56,6 +61,17 @@ const fitsPosition = (player: OurPlayer, p: ListPerson) => {
   if (!player.positions.length || !theirs || theirs === 'TWP') return true;
   return player.positions.every((pos) => PITCHER.has(pos)) === (theirs === 'P');
 };
+
+/** Letters to add, drop or change to turn one word into the other. */
+export function editDistance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
 
 /** How two birthdates differ when one is probably a typo of the other, or null. */
 export function nearBirthdate(ours: string, theirs: string): string | null {
@@ -106,7 +122,15 @@ export function matchPlayer(player: OurPlayer, index: PeopleIndex): Match {
       const why = sameInitial(player, p) && birthDay(p) ? nearBirthdate(player.birthdate!, birthDay(p)!) : null;
       return why ? [suggest(p, why)] : [];
     });
-    if (near.length) return review('No MLB player with this name and birthdate. Close match:', near);
+    // A misspelled surname (Schlitter for Schlittler): same birthdate and initial, a letter or two off.
+    const ourSurname = surnameWords(player.lastName).join('');
+    // Room for a slip scales with length: two letters in Schlittler, one in Garcia, none in Oh.
+    const slack = ourSurname.length >= 8 ? 2 : ourSurname.length >= 4 ? 1 : 0;
+    const respelled = (index.byBirthdate.get(player.birthdate) ?? []).flatMap((p) => {
+      const theirs = surnameWords(p.lastName).join('');
+      return sameInitial(player, p) && slack > 0 && editDistance(ourSurname, theirs) <= slack ? [suggest(p, `surname spelled ${p.lastName}`)] : [];
+    });
+    if (near.length || respelled.length) return review('No MLB player with this name and birthdate. Close match:', [...near, ...respelled]);
 
     const named = sameSurnames.filter((p) => sameFirstName(player, p));
     if (named.length)

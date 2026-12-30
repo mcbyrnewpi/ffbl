@@ -41,6 +41,9 @@ const index = indexPeople(
     person(400085, 'Norichika', 'Aoki', '1982-01-05', 'RF'),
     person(592637, 'D.J.', 'Peterson', '1991-12-31', '1B'),
     person(606140, 'Aliangel', 'Lopez', '1994-02-18', 'P', { middleName: 'Frank' }),
+    person(805000, 'Cam', 'Schlittler', '2001-02-05'),
+    person(805001, 'Luis', 'Acosta', '2001-02-05'),
+    person(805002, 'Andruw', 'Monasterio', '1997-05-30', 'SS'),
     person(605439, 'Michael', 'Reed', '1995-04-27', 'CF'),
     person(605440, 'Jose Rafael', 'De Paula', '1991-03-24', 'P', { useName: 'Jose Rafael' }),
   ],
@@ -120,8 +123,22 @@ describe('matchPlayer', () => {
     expect(matchPlayer(ours('Nori', 'Aoki', null, ['OF']), index)).toMatchObject({ kind: 'review', suggestions: [{ mlbId: 400085 }] });
   });
 
+  it('suggests a surname a letter or two off when the birthdate and first initial match', () => {
+    expect(matchPlayer(ours('Cam', 'Schlitter', '2001-02-05'), index)).toEqual({
+      kind: 'review',
+      note: 'No MLB player with this name and birthdate. Close match:',
+      suggestions: [expect.objectContaining({ mlbId: 805000, why: 'surname spelled Schlittler' })],
+    });
+    expect(matchPlayer(ours('Andruw', 'Monasterios', '1997-05-30', ['3B']), index)).toMatchObject({ suggestions: [{ mlbId: 805002, why: 'surname spelled Monasterio' }] });
+    // Same birthdate, but neither the initial nor the surname is close.
+    expect(matchPlayer(ours('Cam', 'Acostanova', '2001-02-05'), index)).toMatchObject({ suggestions: [] });
+    // Short surnames get less room: Acoste is one letter off Acosta, Acx three.
+    expect(matchPlayer(ours('Luis', 'Acoste', '2001-02-05'), index)).toMatchObject({ suggestions: [{ mlbId: 805001 }] });
+    expect(matchPlayer(ours('Luis', 'Acx', '2001-02-05'), index)).toMatchObject({ suggestions: [] });
+  });
+
   it('says when MLB has nobody by that name', () => {
-    expect(matchPlayer(ours('Cam', 'Schlitter', '2001-02-05'), index)).toEqual({ kind: 'review', note: "Not in MLB's player lists since 2015.", suggestions: [] });
+    expect(matchPlayer(ours('Cam', 'Schlotterbeck', '2001-02-05'), index)).toEqual({ kind: 'review', note: "Not in MLB's player lists since 2015.", suggestions: [] });
   });
 });
 
