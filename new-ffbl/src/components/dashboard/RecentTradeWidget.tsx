@@ -1,4 +1,5 @@
 // src/components/dashboard/RecentTradeWidget.tsx
+import AiText from '@/components/ui/AiText';
 import { prisma } from '@/lib/prisma';
 import { Bot } from 'lucide-react';
 import Link from 'next/link';
@@ -40,16 +41,6 @@ export default async function RecentTradeWidget() {
 
   const teamsInvolved = Array.from(new Set(trade.assets.map(a => a.fromTeam.name)));
 
-  const formatMarkdown = (text?: string) => {
-    if (!text || text === "Analysis unavailable.") return "Analysis unavailable.";
-    let unescaped = text.replace(/\\n/g, '\n');
-    return unescaped
-      .replace(/([.!?])\s+(?=\*\*)/g, '$1<br /><br />')
-      .replace(/\*\*(.*?)\*\*/g, '<strong class="font-black text-slate-900">$1</strong>')
-      .replace(/^([A-Z][A-Z\s]+):/gm, '<strong class="font-black text-slate-900">$1:</strong>')
-      .replace(/\n/g, '<br />');
-  };
-
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
       <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
@@ -73,11 +64,7 @@ export default async function RecentTradeWidget() {
         <div className="relative pt-2">
           <div className="absolute -left-2 top-0 text-4xl text-slate-200 font-serif leading-none">"</div>
           
-          {/* Renders the beautifully parsed HTML safely */}
-          <div 
-            className="text-sm text-slate-600 font-medium leading-relaxed pl-5 pr-2 relative z-10"
-            dangerouslySetInnerHTML={{ __html: formatMarkdown(snippet) }}
-          />
+          <AiText text={snippet} className="text-sm text-slate-600 font-medium leading-relaxed pl-5 pr-2 relative z-10" />
         </div>
         
         <div className="mt-6">

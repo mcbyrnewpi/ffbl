@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import type { Level, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { HttpError } from '@/server/http';
+import { requireLeagueMember } from '@/server/auth';
 import { fetchMlbProfile } from '@/server/mlb/profile';
 import { nameWhere } from '@/server/players/search';
 
@@ -130,6 +131,8 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    // Adding a player from the MLB search writes the database: league members only (PLAN S5).
+    await requireLeagueMember();
     const body = await request.json();
     // We still accept frontend status as a fallback, but we will calculate it to be safe
     const { mlbId, firstName, lastName, status: frontendStatus } = body; 

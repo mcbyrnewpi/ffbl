@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth';
 import type { Role } from '@prisma/client';
 import { authOptions } from '@/server/auth-options';
 import { forbidden, unauthorized } from '@/server/http';
-import { isCommish } from './roles';
+import { isCommish, isLeagueMember } from './roles';
 
 export type Viewer = {
   id: string;
@@ -12,7 +12,7 @@ export type Viewer = {
   isPrimaryManager: boolean;
 };
 
-export { isCommish } from './roles';
+export { isCommish, isLeagueMember } from './roles';
 
 /**
  * The signed-in user, read fresh from the database (via the session callback), or
@@ -36,6 +36,13 @@ export async function requireSession(): Promise<Viewer> {
 export async function requireCommish(): Promise<Viewer> {
   const viewer = await requireSession();
   if (!isCommish(viewer)) throw forbidden('Commissioner only.');
+  return viewer;
+}
+
+/** A team's manager or the commissioner. Throws 401 when signed out, 403 otherwise. */
+export async function requireLeagueMember(): Promise<Viewer> {
+  const viewer = await requireSession();
+  if (!isLeagueMember(viewer)) throw forbidden('Only league managers can do this.');
   return viewer;
 }
 

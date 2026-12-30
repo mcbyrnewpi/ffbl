@@ -110,6 +110,8 @@ Other modelling choices worth knowing:
 
 Every player move goes through `PATCH /api/players/[playerId]`, a thin route over `movePlayer` (`server/roster/service.ts`), which runs these checks in order. First, who may make it (`server/roster/permissions.ts`): any manager of a team, co-managers included, moves his own team's players and claims free agents onto his own team; links an MLB profile only for his own players and free agents, and only a first link (changing or removing one is the commissioner's), and the profile must match the player's surname, first initial and birthdate (`server/mlb/link-check.ts`; the commissioner can link past a mismatch); sending a player to another team takes a trade; the commissioner may do anything. The body is validated (`server/roster/schemas.ts`), and anything else the browser sends is dropped.
 
+Importing a player from the MLB search (`POST /api/players`) needs a league member (`requireLeagueMember`: a team's manager or the commissioner, not just any signed-in user). `GET /api/teams` returns managers' email addresses only to the commissioner and the team's own managers (`canSeeManagerEmails`), for the team edit page.
+
 ```mermaid
 flowchart TD
     A["Move requested"] --> P{"Signed in, and may<br/>change this player?"}
@@ -250,7 +252,7 @@ Writers: `movePlayer` (roster moves and MLB links), the trade engine (traded ass
   - they're inactive and haven't played in two or more years.
 
   This heuristic is currently copied in three routes.
-- **Top 100 prospect rankings** are scraped from MLB Pipeline's page (`/api/admin/sync-prospects`) into `ProspectRanking`. This breaks whenever MLB changes the page markup.
+- **Top 100 prospect rankings** are scraped from MLB Pipeline's page (`/api/admin/sync-prospects`) into `ProspectRanking`. This breaks whenever MLB changes the page markup. The route is commissioner only and fetches only https://www.mlb.com pages (`server/prospects/source.ts`).
 
 ### AI trade media
 
@@ -261,6 +263,8 @@ When a trade is processed, `approve` triggers `POST /api/ai/generate-trade-media
 3. generates four takes in parallel: a stats analyst, a scout, a shock-jock radio bit and a Seinfeld scene. Each take has its own model fallback.
 
 The results are stored in `Trade.aiAnalysis`. The trade page shows all four takes, and the dashboard shows one at random.
+
+Who may call it (`server/ai/media-gate.ts`, until step 7 replaces the HTTP call): the automatic run, which also sends the email, runs once, only while the trade has no write-up and within 10 minutes of it closing; Regenerate (`isManual`, no email) is commissioner only. Both views render the text as markdown through `components/ui/AiText.tsx` (`lib/ai-text.ts` keeps the old look), which never renders raw HTML, since team names in the prompt are editable.
 
 > This feature is being rebuilt. The new version computes the trade's facts in code, gets a structured verdict, writes the personas from that verdict, logs every model run, and is checked against a set of real past trades. Update this section when it lands.
 
@@ -316,7 +320,7 @@ pages (server components)  ──►  thin route handlers / server actions  ─�
 
 ```
 new-ffbl/src/server/
-  auth.ts        requireSession / requireRole / requireTeamManager
+  auth.ts        requireSession / requireCommish / requireLeagueMember / requireTeamManager
   http.ts        input validation (zod) and one error shape
   email.ts       one send helper; applies TEST_EMAIL_OVERRIDE once
   settings.ts    cached league settings, level and round constants

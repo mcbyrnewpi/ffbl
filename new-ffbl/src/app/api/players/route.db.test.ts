@@ -1,15 +1,38 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '@/lib/prisma';
 import { makeTeam, makePlayer } from '@/server/test/factories';
+import { forbidden, unauthorized } from '@/server/http';
 import { GET, POST } from './route';
+
+// Who is signed in: a manager by default. The route asks for a league member (PLAN S5).
+let member: 'manager' | 'no-team' | 'signed-out' = 'manager';
+vi.mock('@/server/auth', () => ({
+  requireLeagueMember: async () => {
+    if (member === 'signed-out') throw unauthorized();
+    if (member === 'no-team') throw forbidden('Only league managers can do this.');
+    return { id: 'u', role: 'OWNER', teamId: 't', isPrimaryManager: true };
+  },
+}));
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  member = 'manager';
 });
 
 const add = (body: object) => POST(new Request('http://localhost/api/players', { method: 'POST', body: JSON.stringify(body) }));
 
 describe('POST /api/players (adding a player from the MLB search)', () => {
+  it('refuses visitors and users without a team, before calling MLB', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    member = 'signed-out';
+    expect((await add({ mlbId: 123, firstName: 'New', lastName: 'Player' })).status).toBe(401);
+    member = 'no-team';
+    expect((await add({ mlbId: 123, firstName: 'New', lastName: 'Player' })).status).toBe(403);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await prisma.player.count()).toBe(0);
+  });
+
   it('saves nothing when MLB is failing, rather than a player with an empty profile', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 503 })));
     const res = await add({ mlbId: 123, firstName: 'New', lastName: 'Player' });

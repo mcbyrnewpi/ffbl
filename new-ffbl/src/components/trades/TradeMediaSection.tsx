@@ -1,6 +1,7 @@
 // src/components/trades/TradeMediaSection.tsx
 "use client";
 
+import AiText from '@/components/ui/AiText';
 import { useState } from 'react';
 import { useCommishMode } from '@/components/auth/CommishMode';
 import { useSession } from 'next-auth/react';
@@ -105,21 +106,11 @@ export default function TradeMediaSection({ aiAnalysis, tradeId }: { aiAnalysis:
   const active = tabs.find(t => t.id === activeTab)!;
   const ActiveIcon = active.icon;
 
-  const formatMarkdown = (text?: string) => {
-    if (!text || text === "Analysis unavailable.") return "Analysis unavailable.";
-    let unescaped = text.replace(/\\n/g, '\n');
-    return unescaped
-      .replace(/([.!?])\s+(?=\*\*)/g, '$1<br /><br />')
-      .replace(/\*\*(.*?)\*\*/g, '<strong class="font-black text-slate-900">$1</strong>')
-      .replace(/^([A-Z][A-Z\s]+):/gm, '<strong class="font-black text-slate-900">$1:</strong>')
-      .replace(/\n/g, '<br />');
-  };
-
   const contentMap = {
-    stathead: formatMarkdown(statheadText),
-    scout: formatMarkdown(scoutText),
-    shockjock: formatMarkdown(shockjockText),
-    seinfeld: formatMarkdown(seinfeldText),
+    stathead: statheadText,
+    scout: scoutText,
+    shockjock: shockjockText,
+    seinfeld: seinfeldText,
   };
 
   const themeStyles = {
@@ -255,10 +246,7 @@ export default function TradeMediaSection({ aiAnalysis, tradeId }: { aiAnalysis:
           )}
         </div>
 
-        <div 
-          className={`p-6 md:p-8 text-sm font-medium leading-relaxed ${currentTheme.text}`}
-          dangerouslySetInnerHTML={{ __html: contentMap[active.id] }}
-        />
+        <AiText text={contentMap[active.id]} className={`p-6 md:p-8 text-sm font-medium leading-relaxed ${currentTheme.text}`} />
       </div>
     </div>
   );

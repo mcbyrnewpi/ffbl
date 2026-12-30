@@ -1,21 +1,26 @@
 // src/app/api/admin/sync-prospects/route.ts
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { requireCommish } from '@/server/auth';
+import { HttpError } from '@/server/http';
+import { prospectSourceRefusal } from '@/server/prospects/source';
 
 export async function POST(request: Request) {
   try {
+    // Rewrites every player's Top-100 flags from a page it fetches: commissioner only, and
+    // only from mlb.com (PLAN S5).
+    await requireCommish();
     const body = await request.json();
     const targetYear = parseInt(body.year) || new Date().getFullYear();
     const currentYear = new Date().getFullYear();
     const sourceUrl = body.sourceUrl; 
 
-    if (!sourceUrl) {
-      return NextResponse.json({ error: "Missing source URL." }, { status: 400 });
-    }
+    const refusal = prospectSourceRefusal(sourceUrl);
+    if (refusal) return NextResponse.json({ error: refusal }, { status: 400 });
 
     console.log(`⚾ Scraping MLB Pipeline HTML from: ${sourceUrl}`);
     
-    const res = await fetch(sourceUrl, {
+    const res = await fetch(sourceUrl.trim(), {
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
     });
 
@@ -175,6 +180,7 @@ export async function POST(request: Request) {
     });
 
   } catch (error: any) {
+    if (error instanceof HttpError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
     console.error("Prospect Scraping Error:", error);
     return NextResponse.json({ error: "An unexpected error occurred during scraping." }, { status: 500 });
   }

@@ -3,6 +3,8 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { google } from '@ai-sdk/google';
 import { generateText } from 'ai';
+import { getViewer, isCommish } from '@/server/auth';
+import { tradeMediaRefusal } from '@/server/ai/media-gate';
 
 export const maxDuration = 60;
 
@@ -26,6 +28,10 @@ export async function POST(request: Request) {
     if (!trade || trade.status !== 'PROCESSED') {
       return NextResponse.json({ error: "Trade not found or not processed." }, { status: 400 });
     }
+
+    // Regenerate is the commissioner's; the automatic run (which emails the league) runs once (PLAN S5).
+    const refusal = tradeMediaRefusal({ isManual: Boolean(isManual), isCommish: isCommish(await getViewer()), trade }, new Date());
+    if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
 
     const teamIds = [...new Set(trade.assets.flatMap(a => [a.fromTeamId, a.toTeamId]))];
     const teams = await prisma.team.findMany({
