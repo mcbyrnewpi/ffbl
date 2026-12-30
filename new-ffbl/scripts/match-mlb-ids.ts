@@ -16,7 +16,7 @@ async function main() {
   const r = await matchMlbIds();
   const seconds = Math.round((Date.now() - started) / 1000);
   console.log(`Seasons ${r.seasons}, ${seconds}s.`);
-  console.log(`Linked ${r.linked} of ${r.checked} unlinked players. ${r.toReview} to review, ${r.mismatched} existing links look wrong.`);
+  console.log(`Linked ${r.linked} of ${r.checked} unlinked players. ${r.toReview} to review, ${r.mismatched} existing ${r.mismatched === 1 ? 'link looks' : 'links look'} wrong.`);
   if (r.profilesMissed) console.log(`${r.profilesMissed} new links have no MLB profile yet; the next step fills them in.`);
 
   const rostered = (await loadLinkReview()).filter((row) => row.team || row.kind === 'MISMATCH');

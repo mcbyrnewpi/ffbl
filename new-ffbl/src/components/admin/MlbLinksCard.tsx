@@ -153,7 +153,8 @@ export default function MlbLinksCard() {
 
       {searching && (
         <MlbLinkModal
-          player={{ ...searching, positions: searching.positions.map((abbrev) => ({ abbrev })), team: searching.team ? { name: searching.team } : null }}
+          // The modal reads `id`; the review row calls it `playerId`.
+          player={{ ...searching, id: searching.playerId, positions: searching.positions.map((abbrev) => ({ abbrev })), team: searching.team ? { name: searching.team } : null }}
           isOpen
           onClose={() => setSearching(null)}
           onSuccess={() => {
