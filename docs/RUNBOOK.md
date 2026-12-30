@@ -216,6 +216,7 @@ Prerequisites:
 | 3 | Pull a fresh Heroku dump into `new-ffbl/` and confirm its timestamp |
 | 4 | `DATABASE_URL="<prod-direct-url>" npm run db:reset-and-migrate` |
 | 5 | `DATABASE_URL="<prod-direct-url>" npm run db:sync-mlb` |
+| 5b | Commissioner Center → Data Sync → **MLB links**: link the rostered players the matcher couldn't (one-tap suggestions, or Search MLB), and check any flagged links. Free agents can wait. On the 2026-12-30 dev snapshot that was 6 rostered players and 2 flagged links |
 | 6 | Verify, using the checks in step 4 of the migration test run |
 | 6b | If production is a **fresh** database, carry over hand-entered content (see below). Then run Commissioner Center → Data Sync → **Run Global Update**, which marks retired players (a fresh database has none) |
 | 6c | Give the league its active season: `DATABASE_URL="<prod-direct-url>" npx tsx scripts/backfill-active-season.ts --dry-run --allow-remote-target`, check the season and phase it prints (pass `--season=` and `--phase=` if the default, last finished season + 1 in the offseason, is wrong), then run it without `--dry-run` |

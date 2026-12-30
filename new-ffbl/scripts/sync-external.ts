@@ -21,7 +21,7 @@ function runCommand(command: string, description: string) {
 console.log("⚾ Starting FFBL External API Sync Pipeline...\n");
 
 // 1. Map players to their official MLB IDs (Required before fetching stats)
-runCommand("npx tsx scripts/sync-mlb-ids.ts", "Mapping Players to Official MLB IDs");
+runCommand("npx tsx scripts/match-mlb-ids.ts", "Matching players to MLB IDs from season lists");
 
 // 2. Fetch the actual payload (Stats, headshots, bio data) from the MLB Stats API
 runCommand("npx tsx scripts/sync-mlb-raw-data.ts", "Fetching MLB Stats & Headshots");

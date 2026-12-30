@@ -13,6 +13,8 @@ describe('linkMismatch', () => {
     ['a compound surname', ffbl('Elly', 'Cruz'), mlb('Elly', 'De La Cruz')],
     ['the name he goes by', ffbl('Javier', 'Baez'), mlb('Ednel', 'Báez', { useName: 'Javier' })],
     ['a nickname with the same initial', ffbl('Mike', 'Trout'), mlb('Michael', 'Trout', { useName: 'Mike' })],
+    ['a middle name he goes by', ffbl('Frank', 'Lopez'), mlb('Aliangel', 'Lopez', { middleName: 'Frank' })],
+    ['a second given name', ffbl('Jackson (Clint)', 'Frazier'), mlb('Clint', 'Frazier')],
     ['a surname written as one word', ffbl('Daniel', 'Poncedeleon'), mlb('Daniel', 'Ponce de Leon')],
     ['"Jr" as a first name', ffbl('Jr', 'Ritchie'), mlb('JR', 'Ritchie')],
   ])('accepts %s', (_, player, profile) => {

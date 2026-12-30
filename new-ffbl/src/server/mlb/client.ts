@@ -50,3 +50,12 @@ export async function searchPeople(name: string, hydrate = 'currentTeam,primaryP
   const data = await mlbGet<{ people?: MlbPerson[] }>(`/people/search?names=${encodeURIComponent(name)}&sportIds=${ALL_LEVELS}&hydrate=${hydrate}`);
   return data?.people ?? [];
 }
+
+/** Only what ID matching reads: about a fifth of the full list's size. */
+const LIST_FIELDS = 'people,id,fullName,firstName,useName,middleName,lastName,useLastName,birthDate,primaryPosition,abbreviation';
+
+/** Everyone who played at one level (a sport id) in one season. */
+export async function fetchSeasonPlayers(sportId: number, season: number): Promise<MlbPerson[]> {
+  const data = await mlbGet<{ people?: MlbPerson[] }>(`/sports/${sportId}/players?season=${season}&fields=${LIST_FIELDS}`);
+  return data?.people ?? [];
+}

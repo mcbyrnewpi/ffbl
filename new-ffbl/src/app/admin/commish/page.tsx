@@ -7,6 +7,7 @@ import { ShieldAlert, RefreshCw, Trophy, Medal, Settings, FileText, Megaphone, L
 import SeasonManager from '@/components/admin/SeasonManager';
 import LeagueSettingsManager from '@/components/admin/LeagueSettingsManager';
 import EmailUsageCard from '@/components/admin/EmailUsageCard';
+import MlbLinksCard from '@/components/admin/MlbLinksCard';
 import LeagueStatusPanel from '@/components/admin/LeagueStatusPanel';
 import StandingsManager from '@/components/admin/StandingsManager'; // 🌟 NEW
 import AnnouncementManager from '@/components/admin/AnnouncementManager';
@@ -87,7 +88,7 @@ export default function CommishCenter() {
         {activeTab === 'champions' && <div className="max-w-4xl"><SeasonManager /></div>}
         {activeTab === 'records' && <div className="max-w-4xl"><RecordManager /></div>}
         {activeTab === 'docs' && <div className="max-w-4xl"><DocumentManager /></div>}
-        {activeTab === 'sync' && <DataSyncManager />}
+        {activeTab === 'sync' && <div className="space-y-8"><MlbLinksCard /><DataSyncManager /></div>}
       </div>
     </PageContainer>
   );

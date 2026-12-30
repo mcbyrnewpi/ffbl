@@ -469,6 +469,7 @@ model Player {
   transactions Transaction[]
   tradeAssets  TradeAsset[]
   hallOfFame TeamHallOfFame[]
+  mlbLinkReview MlbLinkReview?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -922,4 +923,16 @@ model EmailSend {
   errorName  String? // Resend's error name when refused, e.g. daily_quota_exceeded
 
   @@index([createdAt])
+}
+
+// A player the bulk MLB ID matcher couldn't link for certain, or whose link looks wrong (PLAN 6.4).
+// Every run rewrites these; the Commish Center lists one until the player is linked or relinked.
+model MlbLinkReview {
+  playerId    String   @id
+  player      Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  kind        String // UNLINKED or MISMATCH
+  mlbId       Int? // MISMATCH: the link that looks wrong
+  note        String
+  suggestions Json     @default("[]")
+  createdAt   DateTime @default(now())
 }
