@@ -4,7 +4,7 @@ import GoogleProvider from 'next-auth/providers/google';
 import EmailProvider from 'next-auth/providers/email';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import { prisma } from '@/lib/prisma';
-import { resend } from '@/lib/resend';
+import { emailFrom, sendEmail } from '@/server/email';
 import MagicLinkEmail from '@/emails/MagicLinkEmail';
 
 export const authOptions: NextAuthOptions = {
@@ -19,8 +19,8 @@ export const authOptions: NextAuthOptions = {
     }),
     EmailProvider({
       server: '', // Unused: sendVerificationRequest sends through Resend.
-      from: process.env.EMAIL_FROM,
-      sendVerificationRequest: async ({ identifier: email, url, provider }) => {
+      from: emailFrom(), // E1: the default sender when EMAIL_FROM is unset
+      sendVerificationRequest: async ({ identifier: email, url }) => {
         try {
           const host = new URL(url).host;
           const timeString = new Date().toLocaleTimeString('en-US', {
@@ -29,12 +29,12 @@ export const authOptions: NextAuthOptions = {
             timeZone: 'America/New_York',
           });
 
-          await resend.emails.send({
-            from: provider.from as string,
-            to: email,
-            subject: `Log in to FFBL - ${timeString} ET`,
-            react: MagicLinkEmail({ url, host }),
-          });
+          // Login links ignore the preview override: they must reach whoever asked to sign in.
+          await sendEmail(
+            'LOGIN',
+            { to: [email], subject: `Log in to FFBL - ${timeString} ET`, react: MagicLinkEmail({ url, host }) },
+            { useOverride: false, throwOnFailure: true },
+          );
         } catch (error) {
           console.error('Failed to send magic link:', error);
           throw new Error('Failed to send verification email.');

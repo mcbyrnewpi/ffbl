@@ -2,7 +2,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { resend } from '@/lib/resend';
+import { sendEmail } from '@/server/email';
 import CoManagerInviteEmail from '@/emails/CoManagerInviteEmail';
 import { requireTeamManager } from '@/server/auth';
 import { badRequest, notFound, parseBody, route } from '@/server/http';
@@ -53,8 +53,7 @@ export const POST = route(async (req: Request, { params }: { params: Promise<{ t
   const inviter = await prisma.user.findUnique({ where: { id: viewer.id }, select: { name: true } });
   const loginUrl = `${process.env.NEXTAUTH_URL}/teams/${teamId}`;
 
-  await resend.emails.send({
-    from: process.env.EMAIL_FROM || 'FFBL Commissioner <onboarding@resend.dev>',
+  const sent = await sendEmail('INVITE', {
     to: [normalizedEmail],
     subject: `FFBL Invite: Join the ${team.name}!`,
     react: CoManagerInviteEmail({
@@ -65,5 +64,7 @@ export const POST = route(async (req: Request, { params }: { params: Promise<{ t
     }),
   });
 
+  // They're on the team either way; say so if the email didn't go, so someone can tell them.
+  if (sent.failed > 0) return NextResponse.json({ message: "Co-manager added, but the invite email wasn't sent. Let them know they can sign in with this address." });
   return NextResponse.json({ message: 'Co-Manager invited successfully!' });
 });

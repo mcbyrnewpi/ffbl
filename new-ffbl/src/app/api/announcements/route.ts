@@ -3,10 +3,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getServerSession } from "next-auth";
 import { authOptions } from '@/server/auth-options';
-import { Resend } from 'resend';
+import { leagueEmails, sendEmail, type SendResult } from '@/server/email';
 import { AnnouncementEmail } from '@/emails/AnnouncementEmail';
-
-const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
 export async function GET() {
   try {
@@ -38,7 +36,7 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const { title, content, isPinned, sendEmail } = body;
+    const { title, content, isPinned, sendEmail: wantsEmail } = body;
 
     const announcement = await prisma.announcement.create({
       data: { 
@@ -49,30 +47,14 @@ export async function POST(request: Request) {
       },
     });
 
-    if (sendEmail && resend) {
-      let emailList: string[] = [];
-
-      if (process.env.TEST_EMAIL_OVERRIDE) {
-        emailList = [process.env.TEST_EMAIL_OVERRIDE];
-      } else {
-        const managers = await prisma.user.findMany({
-          where: { email: { not: null } },
-          select: { email: true }
-        });
-        emailList = managers.map(m => m.email as string);
-      }
-
-      if (emailList.length > 0) {
-        await resend.emails.send({
-          from: process.env.EMAIL_FROM || 'FFBL Commish <onboarding@resend.dev>',
-          to: emailList,
-          subject: `${title}`,
-          react: AnnouncementEmail({ title, content, authorName: userName })
-        });
-      }
+    // Everyone in the league, in To, so reply-all works (server/email.ts). The commissioner sees
+    // how many went out and how many Resend refused.
+    let email: SendResult | null = null;
+    if (wantsEmail) {
+      email = await sendEmail('ANNOUNCEMENT', { to: await leagueEmails(), subject: `${title}`, react: AnnouncementEmail({ title, content, authorName: userName }) });
     }
 
-    return NextResponse.json(announcement, { status: 201 });
+    return NextResponse.json({ ...announcement, email }, { status: 201 });
   } catch (error) {
     return NextResponse.json({ error: "Failed to post announcement" }, { status: 500 });
   }

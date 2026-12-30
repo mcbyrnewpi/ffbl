@@ -5,6 +5,7 @@ import { google } from '@ai-sdk/google';
 import { generateText } from 'ai';
 import { getViewer, isCommish } from '@/server/auth';
 import { tradeMediaRefusal } from '@/server/ai/media-gate';
+import { appUrl, leagueEmails, sendEmail } from '@/server/email';
 
 export const maxDuration = 60;
 
@@ -47,17 +48,6 @@ export async function POST(request: Request) {
     // ==========================================================
     if (!isManual) {
       // ... (Email logic remains unchanged)
-      let recipientEmails: string[] = [];
-      if (process.env.TEST_EMAIL_OVERRIDE) {
-        recipientEmails = [process.env.TEST_EMAIL_OVERRIDE];
-      } else {
-        const allUsers = await prisma.user.findMany({
-          where: { email: { not: null } },
-          select: { email: true }
-        });
-        recipientEmails = allUsers.map(u => u.email as string).filter(e => e.length > 0);
-      }
-
       const groupedAssets: Record<string, string[]> = {};
       trade.assets.forEach(asset => {
         const toTeamName = teamMap[asset.toTeamId];
@@ -78,20 +68,13 @@ export async function POST(request: Request) {
       const dateString = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
       const emailSubject = `${dateString} FFBL Trade: ${teamNames.join(' & ')}`;
 
-      try {
-        const { resend } = await import('@/lib/resend');
-        const { TradeAnnouncementEmail } = await import('@/emails/TradeAnnouncementEmail');
-        if (recipientEmails.length > 0) {
-          await resend.emails.send({
-            from: process.env.EMAIL_FROM || 'FFBL Commissioner <onboarding@resend.dev>',
-            to: recipientEmails,
-            subject: emailSubject,
-            react: TradeAnnouncementEmail({ subject: emailSubject, tradeDetails, tradeId, appUrl: process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000' }),
-          });
-        }
-      } catch (emailError) {
-        console.error("❌ Email failed:", emailError);
-      }
+      // Everyone in the league, in To, so reply-all works for trade talk (server/email.ts).
+      const { TradeAnnouncementEmail } = await import('@/emails/TradeAnnouncementEmail');
+      await sendEmail('TRADE_ANNOUNCED', {
+        to: await leagueEmails(),
+        subject: emailSubject,
+        react: TradeAnnouncementEmail({ subject: emailSubject, tradeDetails, tradeId, appUrl: appUrl() }),
+      });
     }
 
     // ==========================================================

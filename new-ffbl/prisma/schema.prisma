@@ -909,3 +909,17 @@ model LeagueDocument {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }
+
+// One row per email send the app makes (PLAN 6.2), for the Commish Center's usage card: how close
+// a day comes to Resend's daily cap, and whether the cap ever refused mail (the case for Pro).
+// Resend counts every recipient as an email, so `recipients` is what the cap sees.
+model EmailSend {
+  id         String   @id @default(cuid())
+  createdAt  DateTime @default(now())
+  kind       String // LOGIN, INVITE, TRADE_PROPOSED, TRADE_HELD, TRADE_ANNOUNCED, ANNOUNCEMENT, ROSTER_NOTICE
+  recipients Int // recipients Resend accepted
+  failed     Int      @default(0) // recipients refused or not attempted
+  errorName  String? // Resend's error name when refused, e.g. daily_quota_exceeded
+
+  @@index([createdAt])
+}

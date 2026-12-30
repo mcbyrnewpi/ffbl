@@ -47,6 +47,14 @@ export default function AnnouncementManager() {
     setSendEmail(true);
   };
 
+  // What happened to the email, so a refusal (e.g. Resend's daily cap) isn't hidden.
+  const postedMessage = (email: { sent: number; failed: number } | null | undefined) => {
+    if (!email) return "Announcement posted!";
+    if (email.failed === 0) return `Announcement posted and emailed to ${email.sent} ${email.sent === 1 ? 'person' : 'people'}.`;
+    const total = email.sent + email.failed;
+    return `Announcement posted, but ${email.failed} of ${total} ${total === 1 ? 'email' : 'emails'} ${email.failed === 1 ? "wasn't" : "weren't"} sent: the email service refused ${email.failed === 1 ? 'it' : 'them'}. See Emails in League Settings.`;
+  };
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setLoading(true);
@@ -62,10 +70,11 @@ export default function AnnouncementManager() {
       });
 
       if (res.ok) {
+        const saved = await res.json();
         resetForm();
         await fetchAnnouncements();
         router.refresh();
-        alert(editingId ? "Announcement updated!" : (sendEmail ? "Announcement posted and emails sent!" : "Announcement posted!"));
+        alert(editingId ? "Announcement updated!" : postedMessage(saved.email));
       } else {
         alert("Failed to save announcement.");
       }

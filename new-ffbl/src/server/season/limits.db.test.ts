@@ -3,7 +3,8 @@ import { prisma } from '@/lib/prisma';
 import type { Viewer } from '@/server/auth';
 import { makeLeagueSettings, makeManager, makePlayer, makeTeam, makeUser } from '@/server/test/factories';
 import { loadOverLimitTeams, setLimitsEnforced, teamLimitProblems } from './limits';
-import { managerCounts, managerEmails } from './team-email';
+import { teamEmails } from '@/server/email';
+import { managerCounts } from './team-email';
 
 const commish = async (): Promise<Viewer> => ({ id: (await makeUser({ role: 'COMMISH' })).id, role: 'COMMISH', teamId: null, isPrimaryManager: false });
 
@@ -63,7 +64,7 @@ describe('setLimitsEnforced', () => {
   });
 });
 
-describe('managerEmails', () => {
+describe('teamEmails', () => {
   it("reaches every manager of each team, primary and co-managers, and no one else's", async () => {
     const { over, fine } = await league();
     const primary = await makeManager(over.id);
@@ -71,10 +72,10 @@ describe('managerEmails', () => {
     await makeManager(over.id, { email: null });
     const other = await makeManager(fine.id);
 
-    const emails = await managerEmails([over.id]);
+    const emails = await teamEmails([over.id]);
     expect(emails.get(over.id)?.sort()).toEqual([primary.email, co.email].sort());
     expect(emails.has(fine.id)).toBe(false);
-    expect((await managerEmails([fine.id])).get(fine.id)).toEqual([other.email]);
+    expect((await teamEmails([fine.id])).get(fine.id)).toEqual([other.email]);
   });
 });
 
