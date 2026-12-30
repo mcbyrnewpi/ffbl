@@ -50,7 +50,8 @@ describe('matchMlbIds', () => {
     expect(calls.filter((u) => u.includes('/sports/'))).toHaveLength(12);
 
     const get = (id: string) => prisma.player.findUniqueOrThrow({ where: { id } });
-    expect(await get(olson.id)).toMatchObject({ mlbId: 621566, mlbRawData: expect.objectContaining({ id: 621566, stats: [] }) });
+    // MLB's name: "Matt" is his use name, so it stays Matt Olson.
+    expect(await get(olson.id)).toMatchObject({ mlbId: 621566, firstName: 'Matt', searchName: 'matt olson', mlbRawData: expect.objectContaining({ id: 621566, stats: [] }) });
     // MLB's birthdate is stored when we had none.
     expect(await get(altuve.id)).toMatchObject({ mlbId: 514888, birthdate: day('1990-05-06') });
     expect(await get(natera.id)).toMatchObject({ mlbId: null, birthdate: day('1999-11-06') });
@@ -72,7 +73,13 @@ describe('matchMlbIds', () => {
   });
 
   it('flags an existing link to someone else, and a kept one stays kept', async () => {
-    const peters = await makePlayer({ firstName: 'D.J.', lastName: 'Peters', birthdate: day('1995-12-12'), mlbId: 592637 });
+    const peters = await makePlayer({
+      firstName: 'D.J.',
+      lastName: 'Peters',
+      birthdate: day('1995-12-12'),
+      mlbId: 592637,
+      mlbRawData: { id: 592637, firstName: 'D.J.', useName: 'D.J.', lastName: 'Peterson', useLastName: 'Peterson' },
+    });
     mlb();
     expect(await matchMlbIds({ now: NOW, firstSeason: 2026 })).toMatchObject({ checked: 0, mismatched: 1 });
     expect(await loadLinkReview()).toEqual([
@@ -80,6 +87,8 @@ describe('matchMlbIds', () => {
     ]);
 
     expect(await keepLink(peters.id)).toBe(true);
+    // Keeping it says he's that player: he takes MLB's name (here, from his stored profile).
+    expect(await prisma.player.findUniqueOrThrow({ where: { id: peters.id } })).toMatchObject({ lastName: 'Peterson', searchName: 'dj peterson' });
     expect(await loadLinkReview()).toEqual([]);
     expect(await matchMlbIds({ now: NOW, firstSeason: 2026 })).toMatchObject({ mismatched: 0 });
     expect(await loadLinkReview()).toEqual([]);

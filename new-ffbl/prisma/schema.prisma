@@ -435,6 +435,9 @@ model Player {
   legacyId  Int?   @unique
   firstName String
   lastName  String
+  // The name without accents or punctuation ("avisail garcia"), so search finds García by typing
+  // Garcia. Set wherever names come from MLB; legacy names are plain already.
+  searchName String @default("")
 
   // External IDs for API Syncing
   fangraphsId String? @unique

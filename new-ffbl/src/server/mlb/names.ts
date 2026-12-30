@@ -31,6 +31,22 @@ export const sameSurname = (a: string[], b: string[]) => {
 export const firstKey = (name: string | undefined | null) => words(name).join('');
 export const initial = (name: string | undefined | null) => firstKey(name)[0];
 
+/** A name for search: lowercase words without accents or punctuation, "Avisaíl García" → "avisail garcia". */
+export const searchKey = (...parts: (string | undefined | null)[]) => parts.flatMap((p) => words(p)).join(' ');
+
+type MlbNames = { id?: number; useName?: string; firstName?: string; useLastName?: string; lastName?: string };
+
+/**
+ * The name MLB shows for him ("Matt Olson", not "Matthew Olson"), with its search key, or null when
+ * MLB gives none. FFBL names follow it (owner, 2026-12-30).
+ */
+export function mlbName(person: MlbNames): { firstName: string; lastName: string; searchName: string } | null {
+  const firstName = (person.useName || person.firstName || '').trim();
+  const lastName = (person.useLastName || person.lastName || '').trim();
+  if (!firstName || !lastName) return null;
+  return { firstName, lastName, searchName: searchKey(firstName, lastName) };
+}
+
 /**
  * Whether our first name shares an initial with any of MLB's names for him, word by word: "Rafael"
  * fits "Jose Rafael", "Jackson (Clint)" fits "Clint", "Frank" fits middle name "Frank".

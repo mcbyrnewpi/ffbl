@@ -10,6 +10,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { fetchPeople, fetchSeasonPlayers, PROFILE_HYDRATE, type MlbPerson } from './client';
 import { auditLinks, indexPeople, planMatches, type ListPerson, type Suggestion } from './id-match';
+import { mlbName } from './names';
 
 /** MLB, AAA, AA, High-A, Single-A and Rookie ball. The DSL id (5442) returns no season lists. */
 export const MATCH_LEVELS = [1, 11, 12, 13, 14, 16];
@@ -92,7 +93,7 @@ export async function matchMlbIds(opts: { now?: Date; firstSeason?: number } = {
           data: {
             mlbId: link.mlbId,
             ...(birthDate ? { birthdate: new Date(birthDate.slice(0, 10)) } : {}),
-            ...(profile ? { mlbRawData: profile as Prisma.InputJsonValue } : {}),
+            ...(profile ? { mlbRawData: profile as Prisma.InputJsonValue, ...mlbName(profile) } : {}),
           },
         });
         // 0: linked by hand since the run started.
@@ -177,8 +178,17 @@ export async function loadLinkReview(): Promise<LinkReviewRow[]> {
   return rows;
 }
 
-/** "Keep link": the commissioner checked a flagged link and it's right. Later runs leave it alone. */
+/**
+ * "Keep link": the commissioner checked a flagged link and it's right, so he takes MLB's name (Enoli
+ * Paredes, stored with his names swapped). Later runs leave it alone.
+ */
 export async function keepLink(playerId: string): Promise<boolean> {
-  const updated = await prisma.mlbLinkReview.updateMany({ where: { playerId, kind: 'MISMATCH' }, data: { kind: 'KEPT' } });
-  return updated.count > 0;
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.mlbLinkReview.updateMany({ where: { playerId, kind: 'MISMATCH' }, data: { kind: 'KEPT' } });
+    if (!updated.count) return false;
+    const player = await tx.player.findUniqueOrThrow({ where: { id: playerId }, select: { mlbRawData: true } });
+    const names = player.mlbRawData ? mlbName(player.mlbRawData as MlbPerson) : null;
+    if (names) await tx.player.update({ where: { id: playerId }, data: names });
+    return true;
+  });
 }

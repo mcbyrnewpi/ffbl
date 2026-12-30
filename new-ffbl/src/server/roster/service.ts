@@ -16,6 +16,7 @@ import { isCommish } from '@/server/roles';
 import { badRequest, conflict, forbidden, notFound } from '@/server/http';
 import { fetchMlbProfile } from '@/server/mlb/profile';
 import { linkMismatch } from '@/server/mlb/link-check';
+import { mlbName } from '@/server/mlb/names';
 import { assertNotCommitted } from '@/server/trades/commitments';
 import { logTransaction } from '@/server/transactions/log';
 import { tradeTransaction } from '@/server/trades/transaction';
@@ -116,7 +117,8 @@ export async function movePlayer(viewer: Viewer, input: MoveInput, now: Date = n
           level: next.level,
           status: next.status,
           mlbId: next.mlbId,
-          ...(profile ? { mlbRawData: profile, birthdate: facts.birthdate } : {}),
+          // A new link passed the name check, or the commissioner chose it: he takes MLB's name (owner, 2026-12-30).
+          ...(profile ? { mlbRawData: profile, birthdate: facts.birthdate, ...mlbName(profile) } : {}),
           il60UnlockDate,
         },
         include: { team: true },

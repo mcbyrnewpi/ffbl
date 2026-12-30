@@ -131,6 +131,20 @@ describe('movePlayer: the log (DB1)', () => {
       details: 'Linked to MLB profile Linus Link (#4242)',
     });
   });
+
+  it("takes MLB's spelling of his name when linked (owner, 2026-12-30)", async () => {
+    const p = await makePlayer({ teamId: team, firstName: 'Cam', lastName: 'Schlitter' });
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ people: [{ id: 4343, fullName: 'Cam Schlittler', firstName: 'Cameron', useName: 'Cam', lastName: 'Schlittler', useLastName: 'Schlittler' }] }))) as typeof fetch;
+    try {
+      // The commissioner links past the name check, as from the MLB links card.
+      await movePlayer({ ...manager(), role: 'COMMISH' }, { playerId: p.id, mlbId: 4343 }, NOW);
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(await prisma.player.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ firstName: 'Cam', lastName: 'Schlittler', searchName: 'cam schlittler' });
+  });
 });
 
 describe('movePlayer: after the compliance date (5b)', () => {

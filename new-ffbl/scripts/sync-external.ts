@@ -24,7 +24,7 @@ console.log("⚾ Starting FFBL External API Sync Pipeline...\n");
 runCommand("npx tsx scripts/match-mlb-ids.ts", "Matching players to MLB IDs from season lists");
 
 // 2. Fetch the actual payload (Stats, headshots, bio data) from the MLB Stats API
-runCommand("npx tsx scripts/sync-mlb-raw-data.ts", "Fetching MLB Stats & Headshots");
+runCommand("npx tsx scripts/sync-players.ts", "Refreshing MLB profiles, names and retirements");
 
 console.log("\n🎉 EXTERNAL SYNC COMPLETE! 🎉");
 console.log("All players are now mapped to the MLB API and enriched with live data.");

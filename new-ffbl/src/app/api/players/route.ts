@@ -8,6 +8,8 @@ import { fetchMlbProfile } from '@/server/mlb/profile';
 import { searchPeople } from '@/server/mlb/client';
 import { isRetired } from '@/server/mlb/retired';
 import { nameWhere } from '@/server/players/search';
+import { mlbName, searchKey } from '@/server/mlb/names';
+
 
 export async function GET(request: Request) {
   try {
@@ -151,8 +153,8 @@ export async function POST(request: Request) {
     const newPlayer = await prisma.player.create({
       data: {
         mlbId: Number(mlbId),
-        firstName,
-        lastName,
+        // MLB's name when the profile has one (names follow MLB, owner 2026-12-30).
+        ...(mlbName(richMlbRawData) ?? { firstName, lastName, searchName: searchKey(firstName, lastName) }),
         birthdate,
         mlbRawData: richMlbRawData, 
         status: finalStatus,
