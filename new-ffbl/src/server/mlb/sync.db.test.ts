@@ -17,11 +17,11 @@ describe('syncPlayers', () => {
   it('refreshes profiles, retires the retired and unretires a comeback, logging both', async () => {
     const team = await makeTeam();
     const boss = await makeUser({ role: 'COMMISH' });
-    const stays = await makePlayer({ mlbId: 1, teamId: team.id, level: 'AA', status: 'NA' });
+    const stays = await makePlayer({ mlbId: 1, teamId: team.id, level: 'AA', status: 'NA', firstName: 'Stay', lastName: 'Put' });
     const quits = await makePlayer({ mlbId: 2, teamId: team.id, level: 'MLB', status: 'ACTIVE' });
     const returns = await makePlayer({ mlbId: 3, teamId: team.id, level: null, status: 'RETIRED' });
     mlb([
-      { id: 1, birthDate: '2003-04-05', active: true, lastPlayedDate: '2026-09-01' },
+      { id: 1, firstName: 'Stay', lastName: 'Put', birthDate: '2003-04-05', active: true, lastPlayedDate: '2026-09-01' },
       { id: 2, status: { code: 'RM', description: 'Retired' } },
       { id: 3, active: true, lastPlayedDate: '2026-08-01' },
     ]);
@@ -66,7 +66,7 @@ describe('syncPlayers', () => {
     const byId = async (id: string) => prisma.player.findUniqueOrThrow({ where: { id } });
     expect(await byId(garcia.id)).toMatchObject({ firstName: 'Avisaíl', lastName: 'García', searchName: 'avisail garcia' });
     // A wrong link keeps his own name, so the link check still flags it.
-    expect(await byId(peters.id)).toMatchObject({ firstName: 'D.J.', lastName: 'Peters', searchName: 'dj peters' });
+    expect(await byId(peters.id)).toMatchObject({ firstName: 'D.J.', lastName: 'Peters', searchName: 'dj peters', birthdate: new Date('1995-12-12') });
     expect(await prisma.player.findMany({ where: nameWhere('garcia'), select: { id: true } })).toEqual([{ id: garcia.id }]);
   });
 

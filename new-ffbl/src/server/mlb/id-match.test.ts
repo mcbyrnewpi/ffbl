@@ -40,6 +40,7 @@ const index = indexPeople(
     person(673548, 'Seung Hwan', 'Oh', '1982-07-15', 'P', { useName: 'Seung Hwan' }),
     person(400085, 'Norichika', 'Aoki', '1982-01-05', 'RF'),
     person(592637, 'D.J.', 'Peterson', '1991-12-31', '1B'),
+    person(656847, 'DJ', 'Peters', '1995-12-12', 'P'),
     person(606140, 'Aliangel', 'Lopez', '1994-02-18', 'P', { middleName: 'Frank' }),
     person(805000, 'Cam', 'Schlittler', '2001-02-05'),
     person(805001, 'Luis', 'Acosta', '2001-02-05'),
@@ -171,12 +172,20 @@ describe('auditLinks', () => {
   it('flags a link whose MLB profile has another name or birthdate', () => {
     const flagged = auditLinks(
       [
-        { id: 'peters', firstName: 'D.J.', lastName: 'Peters', birthdate: '1995-12-12', mlbId: 592637 },
+        { id: 'peters', firstName: 'D.J.', lastName: 'Peters', birthdate: '1991-12-31', mlbId: 592637 },
         { id: 'olson', firstName: 'Matt', lastName: 'Olson', birthdate: '1994-03-29', mlbId: 621566 },
         { id: 'gone', firstName: 'Old', lastName: 'Timer', birthdate: null, mlbId: 111 },
       ],
       index,
     );
-    expect(flagged).toEqual([{ playerId: 'peters', mlbId: 592637, note: 'That MLB profile is D.J. Peterson, not D.J. Peters.' }]);
+    // He's offered the DJ Peters MLB has, even with the wrong profile's birthdate on record.
+    expect(flagged).toEqual([
+      {
+        playerId: 'peters',
+        mlbId: 592637,
+        note: 'That MLB profile is D.J. Peterson, not D.J. Peters.',
+        suggestions: [expect.objectContaining({ mlbId: 656847, fullName: 'DJ Peters', why: 'other birthdate' })],
+      },
+    ]);
   });
 });

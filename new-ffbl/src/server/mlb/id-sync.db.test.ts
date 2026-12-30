@@ -83,7 +83,7 @@ describe('matchMlbIds', () => {
     mlb();
     expect(await matchMlbIds({ now: NOW, firstSeason: 2026 })).toMatchObject({ checked: 0, mismatched: 1 });
     expect(await loadLinkReview()).toEqual([
-      expect.objectContaining({ playerId: peters.id, kind: 'MISMATCH', mlbId: 592637, note: 'That MLB profile is D.J. Peterson, not D.J. Peters.' }),
+      expect.objectContaining({ playerId: peters.id, kind: 'MISMATCH', mlbId: 592637, note: 'That MLB profile is D.J. Peterson, not D.J. Peters.', suggestions: [] }),
     ]);
 
     expect(await keepLink(peters.id)).toBe(true);

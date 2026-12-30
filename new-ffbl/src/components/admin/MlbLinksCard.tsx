@@ -195,7 +195,7 @@ function ReviewRow({ row, busy, onLink, onSearch, onKeep }: { row: LinkReviewRow
         ))}
         <button onClick={onSearch} disabled={busy} className={SECONDARY}>
           <Search size={14} aria-hidden />
-          {row.kind === 'MISMATCH' ? 'Relink' : 'Search MLB'}
+          Search MLB
         </button>
         {onKeep && (
           <button onClick={onKeep} disabled={busy} className={SECONDARY}>

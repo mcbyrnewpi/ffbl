@@ -191,11 +191,17 @@ export function planMatches(players: OurPlayer[], index: PeopleIndex, taken: Map
 
 export type LinkedPlayer = { id: string; firstName: string; lastName: string; birthdate: string | null; mlbId: number };
 
-/** Existing links whose MLB profile has another name or birthdate (PLAN S3b). Players not in the lists are skipped. */
+/**
+ * Existing links whose MLB profile has another name or birthdate (PLAN S3b), each with who he
+ * probably is instead, found as if he were unlinked. Players not in the lists are skipped.
+ */
 export function auditLinks(players: LinkedPlayer[], index: PeopleIndex) {
   return players.flatMap((p) => {
     const person = index.byId.get(p.mlbId);
     const note = person ? linkMismatch({ ...p, birthdate: p.birthdate ? new Date(`${p.birthdate}T00:00:00Z`) : null }, person) : null;
-    return note ? [{ playerId: p.id, mlbId: p.mlbId, note }] : [];
+    if (!note) return [];
+    const match = matchPlayer({ ...p, positions: [] }, index);
+    const found = match.kind === 'link' ? [suggest(index.byId.get(match.mlbId)!, 'best match')] : match.suggestions;
+    return [{ playerId: p.id, mlbId: p.mlbId, note, suggestions: found.filter((s) => s.mlbId !== p.mlbId) }];
   });
 }

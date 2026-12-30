@@ -34,7 +34,10 @@ export async function syncPlayers(actorUserId: string | null, opts: { now?: Date
     const chunk = players.slice(i, i + SYNC_CHUNK);
     let people;
     try {
-      people = await fetchPeople(chunk.map((p) => p.mlbId as number), PROFILE_HYDRATE);
+      people = await fetchPeople(
+        chunk.map((p) => p.mlbId as number),
+        PROFILE_HYDRATE,
+      );
     } catch (err) {
       console.error(`Player sync: a batch of ${chunk.length} failed:`, err);
       result.failed += chunk.length;
@@ -52,8 +55,10 @@ export async function syncPlayers(actorUserId: string | null, opts: { now?: Date
       // Names follow MLB (owner, 2026-12-30), but only for a link that looks right: a wrong link
       // (PLAN S3b) taking the other player's name would hide it from the link check.
       const names = mlbName(person);
-      Object.assign(data, names && !linkMismatch(player, person) ? names : { searchName: searchKey(player.firstName, player.lastName) });
-      if (person.birthDate) data.birthdate = new Date(person.birthDate);
+      // A wrong link keeps his own birthdate too: copying the other player's lost D.J. Peters' real one.
+      const looksRight = !linkMismatch(player, person);
+      Object.assign(data, names && looksRight ? names : { searchName: searchKey(player.firstName, player.lastName) });
+      if (person.birthDate && looksRight) data.birthdate = new Date(person.birthDate);
       const change = syncStatusChange(player.status, person, now);
       const from = { teamId: player.teamId, level: player.level, status: player.status };
 
@@ -65,7 +70,15 @@ export async function syncPlayers(actorUserId: string | null, opts: { now?: Date
         // a free agent's is housekeeping, and cutover alone retires over a hundred of them.
         const announce = player.teamId !== null;
         if (change === 'RETIRE' && announce) {
-          await logTransaction(tx, { type: 'RETIRE', playerId: player.id, teamId: player.teamId, actorUserId, from, to: { ...from, status: 'RETIRED' }, details: 'Retired (MLB player sync)' });
+          await logTransaction(tx, {
+            type: 'RETIRE',
+            playerId: player.id,
+            teamId: player.teamId,
+            actorUserId,
+            from,
+            to: { ...from, status: 'RETIRED' },
+            details: 'Retired (MLB player sync)',
+          });
         }
         if (change === 'UNRETIRE' && announce) {
           await logTransaction(tx, {

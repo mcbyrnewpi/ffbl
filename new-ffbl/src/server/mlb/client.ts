@@ -45,10 +45,17 @@ export async function fetchPeople(ids: number[], hydrate: string = PROFILE_HYDRA
   return data?.people ?? [];
 }
 
-/** MLB's name search across every level. */
+/**
+ * MLB's name search across every level. MLB matches periods literally: "D.J. Peters" finds only
+ * D.J. Peterson, while MLB spells him "DJ Peters". So a name with periods is searched both ways.
+ */
 export async function searchPeople(name: string, hydrate = 'currentTeam,primaryPosition,transactions'): Promise<MlbPerson[]> {
-  const data = await mlbGet<{ people?: MlbPerson[] }>(`/people/search?names=${encodeURIComponent(name)}&sportIds=${ALL_LEVELS}&hydrate=${hydrate}`);
-  return data?.people ?? [];
+  const search = async (n: string) =>
+    (await mlbGet<{ people?: MlbPerson[] }>(`/people/search?names=${encodeURIComponent(n)}&sportIds=${ALL_LEVELS}&hydrate=${hydrate}`))?.people ?? [];
+  const bare = name.replace(/\./g, '').replace(/\s+/g, ' ').trim();
+  const lists = await Promise.all(bare && bare !== name.trim() ? [search(name), search(bare)] : [search(name)]);
+  const seen = new Set<number>();
+  return lists.flat().filter((p) => !seen.has(p.id) && seen.add(p.id));
 }
 
 /** Only what ID matching reads: about a fifth of the full list's size. */

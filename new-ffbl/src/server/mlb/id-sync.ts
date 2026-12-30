@@ -112,7 +112,13 @@ export async function matchMlbIds(opts: { now?: Date; firstSeason?: number } = {
     prisma.mlbLinkReview.createMany({
       data: [
         ...reviews.map((r) => ({ playerId: r.playerId, kind: 'UNLINKED', note: r.note, suggestions: r.suggestions as unknown as Prisma.InputJsonValue })),
-        ...mismatches.map((m) => ({ playerId: m.playerId, kind: 'MISMATCH', mlbId: m.mlbId, note: m.note })),
+        ...mismatches.map((m) => ({
+          playerId: m.playerId,
+          kind: 'MISMATCH',
+          mlbId: m.mlbId,
+          note: m.note,
+          suggestions: m.suggestions as unknown as Prisma.InputJsonValue,
+        })),
       ],
       skipDuplicates: true,
     }),
