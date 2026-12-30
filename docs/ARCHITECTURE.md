@@ -244,7 +244,9 @@ Writers: `movePlayer` (roster moves and MLB links), the trade engine (traded ass
 ### MLB data
 
 - **Matching.** `scripts/sync-mlb-ids.ts` matches players to MLB ids by name. `scripts/sync-mlb-raw-data.ts` stores each player's full profile in `mlbRawData`.
-- **Refresh.** The commissioner's "Sync Players" (`/api/admin/sync-players`) refreshes everyone in batches of 300 with a 1-second pause between batches, and logs each newly retired player as a `RETIRE` entry. Managers can refresh their own team once every 24 hours (`/api/teams/[teamId]/sync-stats`).
+- **MLB client (`server/mlb/client.ts`).** Every call to the MLB Stats API goes through it: one base URL, a 10-second timeout, `MlbUnavailable` when MLB can't be reached, `fetchPeople(ids, hydrate)` and `searchPeople(name)`. `PROFILE_HYDRATE` is the full profile stored as `Player.mlbRawData` everywhere (stats, current team, transactions), so no refresh overwrites it with less. The one-off scripts in `scripts/` still call MLB directly; 6.4 replaces the ID matcher.
+- **Retired or back (`server/mlb/retired.ts`, pure).** `isRetired`: MLB says retired, or his latest transaction is a retirement (Pujols), or he's inactive and hasn't played in two years (Lofton). `isPlayingAgain`: MLB lists him active, and any last game it gives was this season or last (MLB only sends `lastPlayedDate` once a player goes inactive). Player search, the MLB import and the sync all use them.
+- **Refresh.** The commissioner's "Sync Players" (`/api/admin/sync-players` → `server/mlb/sync.ts`) refreshes everyone in batches of 300 with a 1-second pause between batches. It only ever changes status to or from RETIRED, so a manager's IL or NA choice is never touched: a newly retired player is logged as `RETIRE`; a retired player who is playing again comes back active with no level, so his team places him like a draftee, logged as `UNRETIRE` (owner, 2026-12-30). Both are logged under the commissioner who ran it. The result counts updated, retired, back, not found at MLB, and not reached. Managers can refresh their own team once every 24 hours (`/api/teams/[teamId]/sync-stats`).
 - **Player search** queries the local database and, optionally, MLB's search across the majors and all minor-league sport ids. MLB-only results are marked `isExternal` and imported on first use (`POST /api/players`).
 - **Retirement.** A player counts as retired if any of these is true:
   - MLB says so;
@@ -327,7 +329,7 @@ new-ffbl/src/server/
   http.ts        input validation (zod) and one error shape
   email.ts       one send helper (+ email-batches.ts, email-usage.ts); applies TEST_EMAIL_OVERRIDE once
   settings.ts    cached league settings, level and round constants
-  mlb/           one MLB client, isRetired()
+  mlb/           one MLB client (client.ts), isRetired / isPlayingAgain, the player sync
   roster/        rules, limits, transaction-type inference (pure) + movePlayer service
   transactions/  logTransaction: the one writer of the Transaction log
   trades/        schemas, escrow and lock logic (pure), propose/approve/decline engine, AI TradeContext

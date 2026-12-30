@@ -1,0 +1,79 @@
+// The commissioner's "Sync Players" (PLAN 6.3): refresh every linked player's MLB profile, and
+// retire or unretire players by the shared rules (retired.ts). Only status changes to or from
+// RETIRED: a manager's IL or NA choice is never touched. A comeback returns as active with no
+// level, so his team places him like a draftee (owner, 2026-12-30). Both are logged under the
+// commissioner who ran the sync.
+import type { Prisma } from '@prisma/client';
+import { prisma } from '@/lib/prisma';
+import { logTransaction } from '@/server/transactions/log';
+import { fetchPeople, PROFILE_HYDRATE } from './client';
+import { syncStatusChange } from './retired';
+
+/** IDs per request: ~3,700 linked players in 13 requests, under MLB's URL limit. */
+const SYNC_CHUNK = 300;
+const PAUSE_MS = 1000;
+
+export type SyncResult = { updated: number; retired: number; unretired: number; missing: number; failed: number };
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function syncPlayers(actorUserId: string | null, opts: { now?: Date; pauseMs?: number } = {}): Promise<SyncResult> {
+  const now = opts.now ?? new Date();
+  const pauseMs = opts.pauseMs ?? PAUSE_MS;
+  const players = await prisma.player.findMany({
+    where: { mlbId: { not: null } },
+    select: { id: true, mlbId: true, status: true, teamId: true, level: true },
+    orderBy: { mlbId: 'asc' },
+  });
+  const result: SyncResult = { updated: 0, retired: 0, unretired: 0, missing: 0, failed: 0 };
+
+  for (let i = 0; i < players.length; i += SYNC_CHUNK) {
+    const chunk = players.slice(i, i + SYNC_CHUNK);
+    let people;
+    try {
+      people = await fetchPeople(chunk.map((p) => p.mlbId as number), PROFILE_HYDRATE);
+    } catch (err) {
+      console.error(`Player sync: a batch of ${chunk.length} failed:`, err);
+      result.failed += chunk.length;
+      continue;
+    }
+    const byId = new Map(people.map((p) => [p.id, p]));
+
+    for (const player of chunk) {
+      const person = byId.get(player.mlbId as number);
+      if (!person) {
+        result.missing++;
+        continue;
+      }
+      const data: Prisma.PlayerUpdateInput = { mlbRawData: person };
+      if (person.birthDate) data.birthdate = new Date(person.birthDate);
+      const change = syncStatusChange(player.status, person, now);
+      const from = { teamId: player.teamId, level: player.level, status: player.status };
+
+      await prisma.$transaction(async (tx) => {
+        if (change === 'RETIRE') data.status = 'RETIRED';
+        if (change === 'UNRETIRE') Object.assign(data, { status: 'ACTIVE', level: null });
+        await tx.player.update({ where: { id: player.id }, data });
+        if (change === 'RETIRE') {
+          await logTransaction(tx, { type: 'RETIRE', playerId: player.id, teamId: player.teamId, actorUserId, from, to: { ...from, status: 'RETIRED' }, details: 'Retired (MLB player sync)' });
+        }
+        if (change === 'UNRETIRE') {
+          await logTransaction(tx, {
+            type: 'UNRETIRE',
+            playerId: player.id,
+            teamId: player.teamId,
+            actorUserId,
+            from,
+            to: { teamId: player.teamId, level: null, status: 'ACTIVE' },
+            details: 'Back from retirement (MLB player sync)',
+          });
+        }
+      });
+      result.updated++;
+      if (change === 'RETIRE') result.retired++;
+      if (change === 'UNRETIRE') result.unretired++;
+    }
+    if (i + SYNC_CHUNK < players.length && pauseMs) await sleep(pauseMs); // be polite to MLB
+  }
+  return result;
+}

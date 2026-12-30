@@ -5,6 +5,8 @@ import { prisma } from '@/lib/prisma';
 import { HttpError } from '@/server/http';
 import { requireLeagueMember } from '@/server/auth';
 import { fetchMlbProfile } from '@/server/mlb/profile';
+import { searchPeople } from '@/server/mlb/client';
+import { isRetired } from '@/server/mlb/retired';
 import { nameWhere } from '@/server/players/search';
 
 export async function GET(request: Request) {
@@ -44,74 +46,44 @@ export async function GET(request: Request) {
 
     if (searchMlb && query && query.length >= 3) { 
       try {
-        const mlbRes = await fetch(
-          `https://statsapi.mlb.com/api/v1/people/search?names=${encodeURIComponent(query)}&sportIds=1,11,12,13,14,16,5442&hydrate=currentTeam,primaryPosition,transactions`
-        );
-        
-        if (mlbRes.ok) {
-          const mlbData = await mlbRes.json();
-          const people: any[] = mlbData.people || [];
-          // Anyone MLB returns who is already in our database is never offered as new: importing
-          // him again fails (mlbId is unique). If he passes the filters (e.g. a free agent in the
-          // draft search) he's offered as our player, even when our spelling of his name differs.
-          const ids = people.map((p) => p.id).filter((id): id is number => typeof id === 'number');
-          const known = ids.length ? await prisma.player.findMany({ where: { mlbId: { in: ids } }, select: { mlbId: true } }) : [];
-          const knownIds = new Set(known.map((p) => p.mlbId));
-          const shownIds = new Set(localPlayers.map((p) => p.id));
-          if (knownIds.size) {
-            const ours = await prisma.player.findMany({ where: { AND: [{ mlbId: { in: [...knownIds] as number[] } }, ...filters] }, include });
-            localPlayers.push(...ours.filter((p) => !shownIds.has(p.id)));
-          }
-          const currentYear = new Date().getFullYear();
+        const people: any[] = await searchPeople(query);
+        // Anyone MLB returns who is already in our database is never offered as new: importing
+        // him again fails (mlbId is unique). If he passes the filters (e.g. a free agent in the
+        // draft search) he's offered as our player, even when our spelling of his name differs.
+        const ids = people.map((p) => p.id).filter((id): id is number => typeof id === 'number');
+        const known = ids.length ? await prisma.player.findMany({ where: { mlbId: { in: ids } }, select: { mlbId: true } }) : [];
+        const knownIds = new Set(known.map((p) => p.mlbId));
+        const shownIds = new Set(localPlayers.map((p) => p.id));
+        if (knownIds.size) {
+          const ours = await prisma.player.findMany({ where: { AND: [{ mlbId: { in: [...knownIds] as number[] } }, ...filters] }, include });
+          localPlayers.push(...ours.filter((p) => !shownIds.has(p.id)));
+        }
+        const now = new Date();
 
-          externalPlayers = people
-            .filter((p: any) => !knownIds.has(p.id)) 
-            .map((p: any) => {
-              
-              // 🌟 HEURISTIC 1: Explicit MLB Status
-              let isRetired = p.status?.description === 'Retired' || p.status?.code === 'RM';
+        externalPlayers = people
+          .filter((p: any) => !knownIds.has(p.id)) 
+          .map((p: any) => {
+            
+            const retired = isRetired(p, now);
 
-              // 🌟 HEURISTIC 2: Explicit "RET" Transaction Check (Catches Pujols)
-              if (!isRetired && p.transactions && p.transactions.length > 0) {
-                const sortedTransactions = [...p.transactions].sort((a: any, b: any) => {
-                  const dateA = new Date(a.effectiveDate || a.date).getTime();
-                  const dateB = new Date(b.effectiveDate || b.date).getTime();
-                  return dateB - dateA;
-                });
-                
-                const latestTx = sortedTransactions[0];
-                if (latestTx && (latestTx.typeCode === 'RET' || latestTx.typeDesc === 'Retired')) {
-                  isRetired = true;
-                }
-              }
+            return {
+              id: `ext-${p.id}`, 
+              mlbId: p.id,
+              firstName: p.useName || p.firstName || "Unknown",
+              lastName: p.lastName || "Unknown",
+              isExternal: true, 
+              teamId: null,
+              team: null,
+              positions: [], 
+              status: retired ? 'RETIRED' : 'ACTIVE',
+              mlbRawData: p 
+            };
+          });
 
-              // 🌟 HEURISTIC 3: The 2-Year Rule (Catches Lofton)
-              if (!isRetired && p.active === false && p.lastPlayedDate) {
-                 const lastPlayedYear = parseInt(p.lastPlayedDate.split('-')[0]);
-                 if (currentYear - lastPlayedYear >= 2) {
-                     isRetired = true;
-                 }
-              }
-
-              return {
-                id: `ext-${p.id}`, 
-                mlbId: p.id,
-                firstName: p.useName || p.firstName || "Unknown",
-                lastName: p.lastName || "Unknown",
-                isExternal: true, 
-                teamId: null,
-                team: null,
-                positions: [], 
-                status: isRetired ? 'RETIRED' : 'ACTIVE',
-                mlbRawData: p 
-              };
-            });
-
-          if (playerStatus === 'RETIRED') {
-            externalPlayers = externalPlayers.filter(p => p.status === 'RETIRED');
-          } else if (playerStatus === 'ACTIVE') {
-            externalPlayers = externalPlayers.filter(p => p.status !== 'RETIRED');
-          }
+        if (playerStatus === 'RETIRED') {
+          externalPlayers = externalPlayers.filter(p => p.status === 'RETIRED');
+        } else if (playerStatus === 'ACTIVE') {
+          externalPlayers = externalPlayers.filter(p => p.status !== 'RETIRED');
         }
       } catch (apiError) {
         console.error("MLB API Error during Omni-Search:", apiError);
@@ -170,39 +142,11 @@ export async function POST(request: Request) {
       }
     } : {};
 
-    // --- THE 3-STEP RETIREMENT HEURISTIC (Backend Source of Truth) ---
-    let isRetired = false;
-    const currentYear = new Date().getFullYear();
-
-    // Step 1: Explicit MLB Status
-    if (richMlbRawData.status?.description === 'Retired' || richMlbRawData.status?.code === 'RM') {
-      isRetired = true;
-    }
-
-    // Step 2: The Transaction Checker
-    if (!isRetired && richMlbRawData.transactions && richMlbRawData.transactions.length > 0) {
-      const sortedTransactions = [...richMlbRawData.transactions].sort((a: any, b: any) => {
-        const dateA = new Date(a.effectiveDate || a.date).getTime();
-        const dateB = new Date(b.effectiveDate || b.date).getTime();
-        return dateB - dateA; // Descending
-      });
-      
-      const latestTx = sortedTransactions[0];
-      if (latestTx && (latestTx.typeCode === 'RET' || latestTx.typeDesc === 'Retired')) {
-        isRetired = true;
-      }
-    }
-
-    // Step 3: The 2-Year Rule (Catches Kenny Lofton)
-    if (!isRetired && richMlbRawData.active === false && richMlbRawData.lastPlayedDate) {
-       const lastPlayedYear = parseInt(richMlbRawData.lastPlayedDate.split('-')[0]);
-       if (currentYear - lastPlayedYear >= 2) {
-           isRetired = true;
-       }
-    }
+    // MLB's data decides, by the shared rules (server/mlb/retired.ts).
+    const retired = isRetired(richMlbRawData, new Date());
 
     // Final check: If our backend caught the retirement, OR the frontend passed it, mark as retired.
-    const finalStatus = isRetired || frontendStatus === 'RETIRED' ? 'RETIRED' : 'ACTIVE';
+    const finalStatus = retired || frontendStatus === 'RETIRED' ? 'RETIRED' : 'ACTIVE';
 
     const newPlayer = await prisma.player.create({
       data: {

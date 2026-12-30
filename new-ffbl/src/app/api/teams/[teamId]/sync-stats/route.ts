@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/server/auth-options';
+import { fetchPeople, MlbUnavailable, PEOPLE_CHUNK, PROFILE_HYDRATE } from '@/server/mlb/client';
 
 export async function POST(
   request: Request,
@@ -36,22 +37,21 @@ export async function POST(
       }
     }
 
-    const mlbIds = team.players.map(p => p.mlbId);
+    const mlbIds = team.players.map((p) => p.mlbId as number);
     let updatedCount = 0;
 
-    // 4. Fetch the MLB Data in chunks of 100 (to avoid URL length limits)
-    for (let i = 0; i < mlbIds.length; i += 100) {
-      const chunk = mlbIds.slice(i, i + 100);
-      const mlbUrl = `https://statsapi.mlb.com/api/v1/people?personIds=${chunk.join(',')}&hydrate=stats(group=[hitting,pitching,fielding],type=[yearByYear,season,career,projected]),currentTeam`;
-
-      const res = await fetch(mlbUrl);
-      if (!res.ok) continue;
-      
-      const data = await res.json();
-      if (!data.people) continue;
+    // 4. Fetch the full profile (the one Player.mlbRawData holds everywhere) in URL-sized chunks.
+    for (let i = 0; i < mlbIds.length; i += PEOPLE_CHUNK) {
+      let people;
+      try {
+        people = await fetchPeople(mlbIds.slice(i, i + PEOPLE_CHUNK), PROFILE_HYDRATE);
+      } catch (err) {
+        if (err instanceof MlbUnavailable) return NextResponse.json({ error: "Couldn't reach MLB. Nothing was changed; try again in a minute." }, { status: 502 });
+        throw err;
+      }
 
       // 5. Bulk Update the database
-      for (const person of data.people) {
+      for (const person of people) {
         await prisma.player.updateMany({
           where: { mlbId: person.id, teamId: teamId }, // Extra safety check
           data: { mlbRawData: person }
