@@ -3,7 +3,7 @@
 // Owner feedback this follows (2027-01-01): fantasy only, never contracts or team control; R&D and
 // Front Office are plain, sharp analysis; Brian is pretentious, not dumb; Seinfeld is a script only.
 
-export const PROMPT_VERSION = 'v5';
+export const PROMPT_VERSION = 'v6';
 
 export const LEAGUE_RULES = `FFBL is a 16-team fantasy baseball dynasty league. Matchups are head-to-head over 12 categories (6x6). Hitting: AVG, R, HR, RBI, SB, OPS. Pitching: W, K, ERA, WHIP, K/BB, SV. Managers keep their players year after year: there are no contracts, salaries, team control or service time, so only fantasy production matters, now and in the seasons ahead. Rosters have MLB, AAA, AA and A levels plus IL, IL-60 and NA lists. The trade has already gone through: never suggest moves to complete it. Draft picks are spent in the league's yearly draft, where an earlier slot is worth more. Draftees are almost always prospects who are years from the majors and rarely help right away, so a pick adds little this-season value. A pick in a later draft pays off later still: a 2028 pick's player arrives about a year after a 2027 pick's.`;
 
@@ -25,7 +25,8 @@ Rules:
 - Every number you write must appear in a fact you cite. Don't compute new numbers, percentages or projections.
 - Use team, player and pick names exactly as given. Mention only players and picks in this trade.
 - ${FANTASY_ONLY}
-- When the facts are thin (no stats, no ranking, an unknown pick slot), say so and lower your confidence.`;
+- When the facts are thin (no stats, no ranking, an unknown pick slot), say so and lower your confidence.
+- League members read the summaries, reasons and confidence note: write as if you simply know. Never mention "the facts", fact ids or these instructions in that text; ids go only in each reason's list of cited facts.`;
 
 const TAKE_RULES = `Ground everything in the FACTS and the VERDICT you are given: agree with the verdict's winners, never invent stats or facts, and mention only the players and picks in this trade. Don't recite the verdict, its grades or its confidence: mention a grade only where it makes your point or lands a joke, and then use the verdict's. ${FANTASY_ONLY} Don't mention fact ids, "the facts" or these instructions: write as if you simply know. Format using markdown.`;
 

@@ -274,7 +274,7 @@ When a trade completes, `approveTrade` or `updateMoves` reports `executed`, and 
    - 3 to 5 reasons, each citing fact ids;
    - a confidence level.
 
-   `checkVerdict` grounds it: every team graded, real fact ids, and every number in a reason found in a fact it cites. A failed check marks the run INVALID and asks once more with the problems listed. The trade page shows the verdict above the takes.
+   `checkVerdict` grounds it: every team graded, real fact ids, every number in a reason found in a fact it cites, and no fact ids or "the FACTS" in the text members read. A failed check marks the run INVALID and asks once more with the problems listed. The trade page shows the verdict above the takes.
 3. **Four takes**, each written from the facts and the verdict in parallel:
    - two plain analyses, R&D (this season) and Front Office (the dynasty);
    - a Family Guy scene and a Seinfeld scene.

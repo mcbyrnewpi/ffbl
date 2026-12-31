@@ -79,6 +79,24 @@ describe('checkVerdict', () => {
       "Bullet Club's summary uses numbers not in the facts: 30.",
     ]);
   });
+
+  it("keeps the prompt's scaffolding out of what members read", () => {
+    const teams = verdict().teams;
+    const [a, b, c] = verdict().reasons;
+    expect(
+      checkVerdict(
+        verdict({
+          teams: [{ ...teams[0], summary: 'The FACTS show no help this season.' }, teams[1]],
+          reasons: [a, b, { ...c, text: 'Per T1.standing, Chinballs finished 5th.' }],
+          confidenceNote: 'The facts are thin on the pick.',
+        }),
+        ctx,
+      ),
+    ).toEqual([
+      "Bullet Club's summary mentions the facts or a fact id; write it as if you simply know.",
+      'Reason 3 mentions the facts or a fact id; write it as if you simply know.',
+    ]);
+  });
 });
 
 describe('renderVerdict', () => {

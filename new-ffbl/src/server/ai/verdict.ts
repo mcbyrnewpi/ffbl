@@ -68,8 +68,17 @@ export function checkVerdict(v: Verdict, ctx: TradeContext): string[] {
     const invented = [...numbersIn(t.summary)].filter((n) => !allNumbers.has(n) && !FREE.has(n));
     if (invented.length) problems.push(`${t.team}'s summary uses numbers not in the facts: ${invented.join(', ')}.`);
   }
+  // League members read this text: the prompt's scaffolding ("the FACTS", "P1.mlb") must not show through.
+  const shown: [string, string][] = [
+    ...v.teams.map((t): [string, string] => [`${t.team}'s summary`, t.summary]),
+    ...v.reasons.map((r, i): [string, string] => [`Reason ${i + 1}`, r.text]),
+    ['The confidence note', v.confidenceNote],
+  ];
+  for (const [label, text] of shown) if (SCAFFOLDING.test(text)) problems.push(`${label} mentions the facts or a fact id; write it as if you simply know.`);
   return problems;
 }
+
+const SCAFFOLDING = /\bFACTS\b|\b[PKT]\d+\.[a-z]\w*/;
 
 /** The verdict as the takes read it. */
 export function renderVerdict(v: Verdict): string {
