@@ -10,8 +10,8 @@ import { ApproveBodySchema } from '@/server/trades/schemas';
 // The approver is the signed-in user, never an id from the request body (PLAN S1).
 // Only a team's primary manager approves (decided 2026-12-18). The rules and execution
 // live in server/trades/engine.ts.
-// Room for the AI takes, which run after the response (Next's after()).
-export const maxDuration = 60;
+// Room for the AI analysis (verdict, then takes), which runs after the response (Next's after()).
+export const maxDuration = 300;
 
 export const POST = route(async (request: Request) => {
     const viewer = await requireSession();

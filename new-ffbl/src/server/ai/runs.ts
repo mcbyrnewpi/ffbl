@@ -1,14 +1,15 @@
-// Every AI model call goes through runText (PLAN step 7): it tries the job's model, then its
-// fallback, and logs each attempt as an AiRun row with the cost the Vercel AI Gateway reports.
-// The monthly cap and the Commish Center's AI card read those rows.
-import { generateText } from 'ai';
+// Every AI model call goes through runText or runObject (PLAN steps 7 and 9): each tries the job's
+// model, then its fallback, and logs every attempt as an AiRun row with the cost the Vercel AI
+// Gateway reports. The monthly cap and the Commish Center's AI card read those rows.
+import { generateText, NoObjectGeneratedError, Output } from 'ai';
+import type { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { AI_MODELS, AI_MONTHLY_CAP_USD, type AiJob } from './models';
 import { summarizeAiUsage, type AiUsage } from './usage';
 
 export type RunInput = {
   job: AiJob;
-  kind: 'TAKE';
+  kind: 'TAKE' | 'VERDICT';
   label?: string;
   tradeId?: string;
   promptVersion: string;
@@ -22,11 +23,12 @@ export function gatewayCost(metadata: unknown): number {
   return Number.isFinite(cost) && cost > 0 ? cost : 0;
 }
 
-type Attempt = { model: string; latencyMs: number; status: 'OK' | 'FAILED'; inputTokens?: number; outputTokens?: number; costUsd?: number; error?: string };
+type Usage = { inputTokens?: number; outputTokens?: number; costUsd?: number };
+type Attempt = Usage & { model: string; latencyMs: number; status: 'OK' | 'FAILED'; error?: string };
 
-async function record(input: RunInput, attempt: Attempt) {
+async function record(input: RunInput, attempt: Attempt): Promise<string | null> {
   try {
-    await prisma.aiRun.create({
+    const row = await prisma.aiRun.create({
       data: {
         kind: input.kind,
         label: input.label,
@@ -40,11 +42,22 @@ async function record(input: RunInput, attempt: Attempt) {
         costUsd: attempt.costUsd ?? 0,
         error: attempt.error?.slice(0, 500),
       },
+      select: { id: true },
     });
+    return row.id;
   } catch (err) {
     console.error('Could not log the AI run:', err);
+    return null;
   }
 }
+
+const usageOf = (result: { usage?: { inputTokens?: number; outputTokens?: number }; providerMetadata?: unknown }): Usage => ({
+  inputTokens: result.usage?.inputTokens,
+  outputTokens: result.usage?.outputTokens,
+  costUsd: gatewayCost(result.providerMetadata),
+});
+
+const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** The job's model, then its fallback. Returns the text, or null when both fail. Never throws. */
 export async function runText(input: RunInput): Promise<string | null> {
@@ -60,20 +73,51 @@ export async function runText(input: RunInput): Promise<string | null> {
         abortSignal: AbortSignal.timeout(job.timeoutMs),
       });
       const text = result.text.trim();
-      const usage = { inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens, costUsd: gatewayCost(result.providerMetadata) };
       // An empty or cut-off take is a failure, so the fallback writes a whole one.
       const problem = !text ? 'Empty response' : result.finishReason === 'length' ? 'Cut off at the output token limit' : null;
-      if (problem) {
-        await record(input, { model, latencyMs: Date.now() - started, status: 'FAILED', ...usage, error: problem });
-        continue;
-      }
-      await record(input, { model, latencyMs: Date.now() - started, status: 'OK', ...usage });
-      return text;
+      await record(input, { model, latencyMs: Date.now() - started, status: problem ? 'FAILED' : 'OK', ...usageOf(result), error: problem ?? undefined });
+      if (!problem) return text;
     } catch (err) {
-      await record(input, { model, latencyMs: Date.now() - started, status: 'FAILED', error: err instanceof Error ? err.message : String(err) });
+      await record(input, { model, latencyMs: Date.now() - started, status: 'FAILED', error: message(err) });
     }
   }
   return null;
+}
+
+/**
+ * Structured output, checked against `schema`: the job's model, then its fallback. Returns the
+ * value and its AiRun id (so a later check can mark it INVALID), or null when both fail. Never throws.
+ */
+export async function runObject<T>(input: RunInput, schema: z.ZodType<T>): Promise<{ value: T; runId: string | null } | null> {
+  const job = AI_MODELS[input.job];
+  for (const model of [job.model, job.fallback]) {
+    const started = Date.now();
+    try {
+      const result = await generateText({
+        model,
+        system: input.system,
+        prompt: input.prompt,
+        output: Output.object({ schema }),
+        maxOutputTokens: job.maxOutputTokens,
+        abortSignal: AbortSignal.timeout(job.timeoutMs),
+      });
+      const runId = await record(input, { model, latencyMs: Date.now() - started, status: 'OK', ...usageOf(result) });
+      return { value: result.output as T, runId };
+    } catch (err) {
+      // A reply that didn't fit the schema was still paid for.
+      const usage = NoObjectGeneratedError.isInstance(err) ? { inputTokens: err.usage?.inputTokens, outputTokens: err.usage?.outputTokens } : {};
+      await record(input, { model, latencyMs: Date.now() - started, status: 'FAILED', ...usage, error: message(err) });
+    }
+  }
+  return null;
+}
+
+/** A structured reply that failed the code's own checks (the grounding check). */
+export async function markInvalid(runId: string | null, problems: string[]) {
+  if (!runId) return;
+  await prisma.aiRun
+    .update({ where: { id: runId }, data: { status: 'INVALID', error: problems.join(' | ').slice(0, 500) } })
+    .catch((err) => console.error('Could not mark the AI run invalid:', err));
 }
 
 /** The first moment of `now`'s month, in UTC. */

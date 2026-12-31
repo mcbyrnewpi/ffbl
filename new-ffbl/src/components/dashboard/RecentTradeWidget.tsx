@@ -6,8 +6,8 @@ import Link from 'next/link';
 import { readAnalysis, type TakeKey } from '@/server/ai/analysis';
 
 const TAKE_NAMES: { key: TakeKey; name: string }[] = [
-  { key: 'stathead', name: 'Stats Guy' },
-  { key: 'scout', name: 'Dynasty Guy' },
+  { key: 'rnd', name: 'R&D' },
+  { key: 'frontOffice', name: 'Front Office' },
   { key: 'familyGuy', name: 'Family Guy' },
   { key: 'seinfeld', name: 'The Comedian' },
 ];

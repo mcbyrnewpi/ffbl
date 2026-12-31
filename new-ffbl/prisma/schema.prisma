@@ -948,7 +948,7 @@ model MlbLinkReview {
 model AiRun {
   id            String   @id @default(cuid())
   createdAt     DateTime @default(now())
-  kind          String // TAKE (step 9 adds VERDICT, ANALYZE, EVAL)
+  kind          String // TAKE or VERDICT (later: ANALYZE, EVAL)
   label         String? // which take, e.g. seinfeld
   tradeId       String?
   trade         Trade?   @relation(fields: [tradeId], references: [id], onDelete: SetNull)
@@ -958,7 +958,7 @@ model AiRun {
   outputTokens  Int      @default(0)
   costUsd       Float    @default(0)
   latencyMs     Int
-  status        String // OK or FAILED
+  status        String // OK, FAILED, or INVALID (a structured reply that failed the grounding check)
   error         String?
 
   @@index([createdAt])

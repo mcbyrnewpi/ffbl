@@ -45,6 +45,9 @@ export async function fetchPeople(ids: number[], hydrate: string = PROFILE_HYDRA
   return data?.people ?? [];
 }
 
+/** Minor-league season lines by level (and a "Minors" total per season), for the AI's trade facts. */
+export const MINORS_HYDRATE = 'stats(group=[hitting,pitching],type=[yearByYear],leagueListId=milb_all)';
+
 /**
  * MLB's name search across every level. MLB matches periods literally: "D.J. Peters" finds only
  * D.J. Peterson, while MLB spells him "DJ Peters". So a name with periods is searched both ways.

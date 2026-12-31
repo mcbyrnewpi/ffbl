@@ -4,7 +4,7 @@
 import { after } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { appUrl, leagueEmails, sendEmail } from '@/server/email';
-import { writeTradeTakes } from '@/server/ai/takes';
+import { writeTradeAnalysis } from '@/server/ai/write';
 
 /** The league's trade email: who receives what, grouped by team. A failed send never undoes the trade. */
 export async function announceTrade(tradeId: string): Promise<void> {
@@ -50,14 +50,14 @@ export async function announceTrade(tradeId: string): Promise<void> {
   }
 }
 
-/** Call from a route handler once a trade has executed: email now, AI takes after the response. */
+/** Call from a route handler once a trade has executed: email now, AI analysis after the response. */
 export async function tradeExecuted(tradeId: string): Promise<void> {
   await announceTrade(tradeId);
   // Best-effort (Next's after() isn't retried); a dropped run shows the commissioner a Retry.
   after(() =>
-    writeTradeTakes(tradeId, { manual: false }).then(
+    writeTradeAnalysis(tradeId, { manual: false }).then(
       () => undefined,
-      (err) => console.error('AI takes failed:', err),
+      (err) => console.error('AI analysis failed:', err),
     ),
   );
 }

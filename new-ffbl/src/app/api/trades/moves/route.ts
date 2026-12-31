@@ -9,8 +9,8 @@ import { tradeExecuted } from '@/server/trades/announce';
 import { emailHeldTrade } from '@/server/trades/held-email';
 import { UpdateMovesBodySchema } from '@/server/trades/schemas';
 
-// Room for the AI takes, which run after the response (Next's after()).
-export const maxDuration = 60;
+// Room for the AI analysis (verdict, then takes), which runs after the response (Next's after()).
+export const maxDuration = 300;
 
 export const POST = route(async (request: Request) => {
   const viewer = await requireSession();

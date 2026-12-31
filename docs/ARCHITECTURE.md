@@ -178,7 +178,7 @@ flowchart TD
     HC -->|yes| J["Execute in one DB transaction"]
     J --> J1["1. apply every escrow move"] --> J2["2. move players and picks, then place them"] --> J3["3. release locks, write history"] --> J4{"4. anyone over a roster limit?"}
     J4 -->|yes| JX["Whole transaction rolls back"]
-    J4 -->|no| K["PROCESSED"] --> L["Email the league,<br/>then AI takes"]
+    J4 -->|no| K["PROCESSED"] --> L["Email the league,<br/>then AI analysis"]
 ```
 
 - **Escrow.** If accepting a trade would push a team over a roster limit, the manager must commit to "corresponding moves" (drops, level changes, status changes) as part of their approval. These are stored as JSON on their `TradeApproval` and carried out at execution. The server checks the moves in `server/trades/moves.ts` when a team commits them, and again for every team at execution: only the team's own players, none of the traded ones, minor-league eligibility on level moves and activations (a player with no level needs one to be activated), and the 60-day IL date.
@@ -256,18 +256,48 @@ Writers: `movePlayer` (roster moves and MLB links), the trade engine (traded ass
 When a trade completes, `approveTrade` or `updateMoves` reports `executed`, and the route calls `tradeExecuted` (`server/trades/announce.ts`):
 
 1. **The league email goes out before the response.** It never waits on or depends on the AI, and a failed send never undoes the trade.
-2. **The AI takes are written after the response**, through Next's `after()`. That's best-effort (never retried), so a run that's dropped or fails shows the commissioner a Retry on the trade page (`POST /api/trades/[tradeId]/ai`), which fills in only the missing takes.
+2. **The analysis is written after the response**, through Next's `after()`. That's best-effort (never retried), so a run that's dropped or fails shows the commissioner a Retry on the trade page (`POST /api/trades/[tradeId]/ai`), which fills in only what's missing.
 
-`writeTradeTakes` (`server/ai/takes.ts`) builds a plain-text summary of the deal and writes four takes in parallel: a stats analyst, a scout, a Family Guy radio bit and a Seinfeld scene.
+`writeTradeAnalysis` (`server/ai/write.ts`) works in three stages, so the models judge from facts and every take agrees:
 
-- **Models** (`server/ai/models.ts`): each job names a model and a fallback by Vercel AI Gateway ID, e.g. `anthropic/claude-haiku-5.5`. The Gateway retries other hosts of the same model itself; the fallback covers the model failing.
-- **Run log**: `runText` (`server/ai/runs.ts`) logs every attempt as an `AiRun` row: model, tokens, the cost the Gateway reports, latency, OK or FAILED.
+1. **Facts, computed in code** (`loadTradeContext` in `server/ai/context-load.ts`, shaped by the pure `server/ai/context.ts`). Each fact has an id (`P1.mlb`, `K2.slot`, `T1.depth`):
+   - each player's bio, last two MLB seasons and career line in the league's 6x6 categories;
+   - his minor-league lines since his last full MLB season (fetched from MLB in one call; left out if it fails);
+   - prospect rank, ETA, tool grades and report;
+   - each pick's slot (exact, estimated, or a range in its round);
+   - each team's standing as a category record, and its depth: its other players at the positions in the trade, after the trade.
+
+   A note says which season "this season" is, or that it's draft night when the trade lands while the draft is live (between compliance and the season, order set, the draft open or picks started). The facts are saved with the analysis, so a Retry judges the same trade the league saw.
+2. **One verdict** (`server/ai/verdict.ts`), as structured output:
+   - letter grades per team for this season, the long term and overall;
+   - the winner of each horizon;
+   - 3 to 5 reasons, each citing fact ids;
+   - a confidence level.
+
+   `checkVerdict` grounds it: every team graded, real fact ids, and every number in a reason found in a fact it cites. A failed check marks the run INVALID and asks once more with the problems listed. The trade page shows the verdict above the takes.
+3. **Four takes**, each written from the facts and the verdict in parallel:
+   - two plain analyses, R&D (this season) and Front Office (the dynasty);
+   - a Family Guy scene and a Seinfeld scene.
+
+   Each script gets a direction picked in code (`scriptDirection` in `server/ai/prompts.ts`): a setting or subplot, and in about one Family Guy scene in three a cameo. A prompt alone tends to fall back on the same scene every time, and "now and then" comes out as always or never. Draft-night trades get draft-night settings.
+
+All prompts live in `server/ai/prompts.ts` (`PROMPT_VERSION` is logged with each run).
+
+- **Models** (`server/ai/models.ts`): each job names a model and a fallback by Vercel AI Gateway ID. The Gateway retries other hosts of the same model itself; the fallback covers the model failing.
+  - The verdict uses Sonnet 5.6.
+  - The analyses use Haiku 5.5.
+  - The scripts use Opus 5.6, chosen after eight models wrote the same scripts.
+  - Thinking tokens count toward the output limit, so a take cut off at the limit counts as failed.
+- **Run log**: `runText` and `runObject` (`server/ai/runs.ts`) log every attempt as an `AiRun` row: kind (TAKE or VERDICT), label (which take, and a script's direction), model, tokens, the cost the Gateway reports, latency, and OK, FAILED or INVALID.
 - **Monthly cap** (`AI_MONTHLY_CAP_USD`, $10): the automatic run is skipped once the month's `AiRun` cost reaches it; the commissioner's Retry still runs. The Commish Center's Settings tab has an AI card with the month's spend.
-- **Stored shape** (`Trade.aiAnalysis`, checked by `server/ai/analysis.ts`): `{ status: PENDING | READY | FAILED, reason?, takes, startedAt, generatedAt? }`. A failure is a status, never saved text. `analysisView` decides what the trade page shows: being written (it refreshes itself), the takes, or nothing yet. The dashboard shows one take at random.
+- **Stored shape** (`Trade.aiAnalysis`, checked by `server/ai/analysis.ts`): `{ status: PENDING | READY | FAILED, reason?, context?, verdict?, takes, startedAt, generatedAt? }`.
+  - A failure is a status, never saved text.
+  - `analysisView` decides what the trade page shows: being written (it refreshes itself), the verdict and takes, or nothing yet.
+  - The dashboard shows one take at random.
 
 Both views render the text as markdown through `components/ui/AiText.tsx` (`lib/ai-text.ts` keeps the old look), which never renders raw HTML, since team names in the prompt are editable.
 
-> Step 9 of the rebuild adds the trade's facts computed in code, a structured verdict, and takes written from that verdict; step 10 picks the models against real past trades. Update this section when they land.
+> Step 10 of the rebuild tests the prompts and models against real past trades. Update this section when it lands.
 
 ### Commissioner Center
 
@@ -334,7 +364,7 @@ new-ffbl/src/server/
   trades/        schemas, escrow and lock logic (pure), propose/approve/decline engine, AI TradeContext
   draft/         the pick clock (pure) + makePick/undoPick service
   season/        league state: active season, phase, draft year, trade deadline (state.ts pure, load.ts reads); phase moves and the roster cap check
-  ai/            model config, run log, trade verdict and personas
+  ai/            trade facts, verdict and takes; prompts, models, run log
   legacy/        legacy → modern mapping
 ```
 

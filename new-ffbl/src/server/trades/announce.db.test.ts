@@ -11,7 +11,13 @@ vi.mock('resend', () => ({
   },
 }));
 const order: string[] = [];
-vi.mock('ai', () => ({ generateText: async () => (order.push('ai'), { text: 'A take.', usage: { inputTokens: 1, outputTokens: 1 }, providerMetadata: {} }) }));
+vi.mock('ai', async (orig) => {
+  const { fakeGenerateText } = await import('@/server/test/fake-ai');
+  return {
+    ...(await orig<typeof import('ai')>()),
+    generateText: (call: Parameters<typeof fakeGenerateText>[0]) => (order.push(call.output ? 'verdict' : 'take'), fakeGenerateText(call)),
+  };
+});
 const scheduled: (() => Promise<unknown>)[] = [];
 vi.mock('next/server', async (orig) => ({ ...(await orig<typeof import('next/server')>()), after: (fn: () => Promise<unknown>) => scheduled.push(fn) }));
 
@@ -26,7 +32,7 @@ beforeEach(() => {
 });
 
 describe('tradeExecuted', () => {
-  it('emails the league before the response, and writes the AI takes after it', async () => {
+  it('emails the league before the response, and writes the AI analysis after it', async () => {
     const [a, b, c] = [await makeTeam({ name: 'Bridge Four' }), await makeTeam({ name: 'Geckos' }), await makeTeam({ name: 'Chinballs' })];
     await makeManager(a.id, { email: 'a@example.com' });
     await makeManager(b.id, { email: 'b@example.com' });
@@ -55,7 +61,7 @@ describe('tradeExecuted', () => {
 
     expect(scheduled).toHaveLength(1);
     await scheduled[0]();
-    expect(order).toHaveLength(4);
+    expect(order).toEqual(['verdict', 'take', 'take', 'take', 'take']);
     expect((await prisma.trade.findUnique({ where: { id: trade.id } }))?.aiAnalysis).toMatchObject({ status: 'READY' });
   });
 

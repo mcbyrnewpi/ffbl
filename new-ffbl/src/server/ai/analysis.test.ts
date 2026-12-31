@@ -3,7 +3,7 @@ import { analysisView, readAnalysis, STALE_MS } from './analysis';
 
 const now = new Date('2027-01-01T12:00:00Z');
 const ago = (ms: number) => new Date(now.getTime() - ms).toISOString();
-const four = { stathead: 'a', scout: 'b', familyGuy: 'c', seinfeld: 'd' };
+const four = { rnd: 'a', frontOffice: 'b', familyGuy: 'c', seinfeld: 'd' };
 
 describe('readAnalysis', () => {
   it('reads the step 7 shape', () => {
@@ -25,9 +25,11 @@ describe('analysisView', () => {
   });
 
   it('shows the takes it has, and says when some are missing', () => {
-    expect(analysisView({ status: 'READY', takes: four, startedAt: ago(0) }, null, now)).toEqual({ state: 'ready', takes: four, incomplete: false, overCap: false });
+    // A step 7 write-up has takes but no verdict, so Retry still has the verdict to write.
+    expect(analysisView({ status: 'READY', takes: four, startedAt: ago(0) }, null, now)).toEqual({ state: 'ready', verdict: null, takes: four, incomplete: true, overCap: false });
     expect(analysisView({ status: 'FAILED', reason: 'ERROR', takes: { seinfeld: 'd' }, startedAt: ago(0) }, null, now)).toEqual({
       state: 'ready',
+      verdict: null,
       takes: { seinfeld: 'd' },
       incomplete: true,
       overCap: false,

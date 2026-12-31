@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '@/lib/prisma';
-import { makeTeam, makeUser } from '@/server/test/factories';
+import { makePlayer, makeTeam, makeUser } from '@/server/test/factories';
 
 let viewer = { id: '', role: 'COMMISH' };
 vi.mock('next-auth', () => ({ getServerSession: async () => ({ user: viewer }) }));
-vi.mock('ai', () => ({ generateText: async () => ({ text: 'A take.', usage: { inputTokens: 1, outputTokens: 1 }, providerMetadata: { gateway: { cost: '0.001' } } }) }));
+vi.mock('ai', async (orig) => ({ ...(await orig<typeof import('ai')>()), generateText: (await import('@/server/test/fake-ai')).fakeGenerateText }));
 
 const { POST } = await import('./route');
 const { GET: usage } = await import('../../../admin/ai-usage/route');
@@ -12,7 +12,9 @@ const retry = (tradeId: string) => POST(new Request(`http://localhost/api/trades
 
 async function processedTrade() {
   const [a, b] = [await makeTeam(), await makeTeam()];
-  return prisma.trade.create({ data: { status: 'PROCESSED', initiatingTeamId: a.id, closedAt: new Date(), assets: { create: [{ fromTeamId: a.id, toTeamId: b.id }] } } });
+  return prisma.trade.create({
+    data: { status: 'PROCESSED', initiatingTeamId: a.id, closedAt: new Date(), assets: { create: [{ fromTeamId: a.id, toTeamId: b.id, playerId: (await makePlayer()).id }] } },
+  });
 }
 
 beforeEach(async () => {
@@ -27,15 +29,15 @@ describe('POST /api/trades/[tradeId]/ai', () => {
     expect((await usage()).status).toBe(403);
   });
 
-  it('writes the takes and says whether it ran over the cap', async () => {
+  it('writes the verdict and takes, and says whether it ran over the cap', async () => {
     const trade = await processedTrade();
     const res = await retry(trade.id);
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ analysis: { status: 'READY' }, overCap: false });
 
     const month = await (await usage()).json();
-    expect(month).toMatchObject({ runs: 4, cap: 10, advice: 'ok', message: 'Well under the $10.00 monthly cap.' });
-    expect(month.spent).toBeCloseTo(0.004);
+    expect(month).toMatchObject({ runs: 5, cap: 10, advice: 'ok', message: 'Well under the $10.00 monthly cap.' });
+    expect(month.spent).toBeCloseTo(0.005);
   });
 
   it('runs over the cap, and says so', async () => {
