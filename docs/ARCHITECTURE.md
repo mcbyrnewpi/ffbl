@@ -25,7 +25,7 @@ FFBL is a deep-format fantasy baseball league: 16 franchises, each with an MLB r
 | UI | Tailwind 4, dnd-kit (draft order drag and drop), `@xyflow/react` (trade flow diagram), Tiptap (rich text) |
 | Email | Resend + React Email templates (`src/emails/`) |
 | Media | Cloudinary (team logos, document images) |
-| AI | Vercel AI SDK v6 with Google Gemini |
+| AI | Vercel AI SDK v6, models reached through the Vercel AI Gateway (prepaid credits) |
 | External data | MLB Stats API (`statsapi.mlb.com`), public and unauthenticated |
 
 ## Repository layout
@@ -59,7 +59,7 @@ flowchart LR
     APP -.stats, bios, search.-> MLB["MLB Stats API"]
     APP -.headshots by mlbId.-> CDN["img.mlbstatic.com"]
     APP --> MAIL["Resend"]
-    APP --> AI["Gemini"]
+    APP --> AI["Vercel AI Gateway"]
     APP --> CLD["Cloudinary"]
 ```
 
@@ -178,7 +178,7 @@ flowchart TD
     HC -->|yes| J["Execute in one DB transaction"]
     J --> J1["1. apply every escrow move"] --> J2["2. move players and picks, then place them"] --> J3["3. release locks, write history"] --> J4{"4. anyone over a roster limit?"}
     J4 -->|yes| JX["Whole transaction rolls back"]
-    J4 -->|no| K["PROCESSED"] --> L["Email the league,<br/>generate AI media"]
+    J4 -->|no| K["PROCESSED"] --> L["Email the league,<br/>then AI takes"]
 ```
 
 - **Escrow.** If accepting a trade would push a team over a roster limit, the manager must commit to "corresponding moves" (drops, level changes, status changes) as part of their approval. These are stored as JSON on their `TradeApproval` and carried out at execution. The server checks the moves in `server/trades/moves.ts` when a team commits them, and again for every team at execution: only the team's own players, none of the traded ones, minor-league eligibility on level moves and activations (a player with no level needs one to be activated), and the 60-day IL date.
@@ -253,17 +253,21 @@ Writers: `movePlayer` (roster moves and MLB links), the trade engine (traded ass
 
 ### AI trade media
 
-When a trade is processed, `approve` triggers `POST /api/ai/generate-trade-media`. That route:
+When a trade completes, `approveTrade` or `updateMoves` reports `executed`, and the route calls `tradeExecuted` (`server/trades/announce.ts`):
 
-1. emails the whole league a trade announcement;
-2. builds a plain-text summary of the deal;
-3. generates four takes in parallel: a stats analyst, a scout, a shock-jock radio bit and a Seinfeld scene. Each take has its own model fallback.
+1. **The league email goes out before the response.** It never waits on or depends on the AI, and a failed send never undoes the trade.
+2. **The AI takes are written after the response**, through Next's `after()`. That's best-effort (never retried), so a run that's dropped or fails shows the commissioner a Retry on the trade page (`POST /api/trades/[tradeId]/ai`), which fills in only the missing takes.
 
-The results are stored in `Trade.aiAnalysis`. The trade page shows all four takes, and the dashboard shows one at random.
+`writeTradeTakes` (`server/ai/takes.ts`) builds a plain-text summary of the deal and writes four takes in parallel: a stats analyst, a scout, a Family Guy radio bit and a Seinfeld scene.
 
-Who may call it (`server/ai/media-gate.ts`, until step 7 replaces the HTTP call): the automatic run, which also sends the email, runs once, only while the trade has no write-up and within 10 minutes of it closing; Regenerate (`isManual`, no email) is commissioner only. Both views render the text as markdown through `components/ui/AiText.tsx` (`lib/ai-text.ts` keeps the old look), which never renders raw HTML, since team names in the prompt are editable.
+- **Models** (`server/ai/models.ts`): each job names a model and a fallback by Vercel AI Gateway ID, e.g. `anthropic/claude-haiku-5.5`. The Gateway retries other hosts of the same model itself; the fallback covers the model failing.
+- **Run log**: `runText` (`server/ai/runs.ts`) logs every attempt as an `AiRun` row: model, tokens, the cost the Gateway reports, latency, OK or FAILED.
+- **Monthly cap** (`AI_MONTHLY_CAP_USD`, $10): the automatic run is skipped once the month's `AiRun` cost reaches it; the commissioner's Retry still runs. The Commish Center's Settings tab has an AI card with the month's spend.
+- **Stored shape** (`Trade.aiAnalysis`, checked by `server/ai/analysis.ts`): `{ status: PENDING | READY | FAILED, reason?, takes, startedAt, generatedAt? }`. A failure is a status, never saved text. `analysisView` decides what the trade page shows: being written (it refreshes itself), the takes, or nothing yet. The dashboard shows one take at random.
 
-> This feature is being rebuilt. The new version computes the trade's facts in code, gets a structured verdict, writes the personas from that verdict, logs every model run, and is checked against a set of real past trades. Update this section when it lands.
+Both views render the text as markdown through `components/ui/AiText.tsx` (`lib/ai-text.ts` keeps the old look), which never renders raw HTML, since team names in the prompt are editable.
+
+> Step 9 of the rebuild adds the trade's facts computed in code, a structured verdict, and takes written from that verdict; step 10 picks the models against real past trades. Update this section when they land.
 
 ### Commissioner Center
 

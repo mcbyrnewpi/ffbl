@@ -549,7 +549,9 @@ model Trade {
   // Name at the time, so history survives the user being renamed or deleted.
   proposedByName   String?
 
+  // The AI write-up (PLAN step 7): { status, takes, generatedAt }, shape checked in server/ai/analysis.ts.
   aiAnalysis Json?
+  aiRuns     AiRun[]
   expiresAt  DateTime?
 
   // Lifecycle (PLAN T8, DB6): PENDING -> PROCESSED | CANCELLED (with a reason) | EXPIRED.
@@ -938,4 +940,26 @@ model MlbLinkReview {
   note        String
   suggestions Json     @default("[]")
   createdAt   DateTime @default(now())
+}
+
+// One row per AI model call (PLAN step 7): what each job cost, how long it took, and whether it
+// worked. The monthly cap and the Commish Center's AI card add these up. The cost is the one the
+// Vercel AI Gateway reports for the call, so no price table lives in code.
+model AiRun {
+  id            String   @id @default(cuid())
+  createdAt     DateTime @default(now())
+  kind          String // TAKE (step 9 adds VERDICT, ANALYZE, EVAL)
+  label         String? // which take, e.g. seinfeld
+  tradeId       String?
+  trade         Trade?   @relation(fields: [tradeId], references: [id], onDelete: SetNull)
+  model         String // Gateway model ID, e.g. anthropic/claude-haiku-5.5
+  promptVersion String
+  inputTokens   Int      @default(0)
+  outputTokens  Int      @default(0)
+  costUsd       Float    @default(0)
+  latencyMs     Int
+  status        String // OK or FAILED
+  error         String?
+
+  @@index([createdAt])
 }

@@ -11,6 +11,7 @@ import type { UIAsset } from '@/components/trades/ui-asset';
 import TradeActionButtons from '@/components/trades/TradeActionButtons';
 import AcceptMovesSection from '@/components/trades/AcceptMovesSection';
 import TradeMediaSection from '@/components/trades/TradeMediaSection';
+import { analysisView, readAnalysis } from '@/server/ai/analysis';
 import { expireTradesAfterResponse } from '@/server/trades/expire-after';
 import { displayStatus, etMoment, expiryText } from '@/server/trades/expiry';
 import { stuckTeams } from '@/server/trades/engine';
@@ -179,12 +180,9 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
     <div className="h-full bg-slate-50 min-h-screen px-4 py-8">
       <div className="max-w-5xl mx-auto w-full space-y-8">
 
-        {/* 🎙️ Move the Media Network to the very top! */}
+        {/* The AI takes lead a completed trade's page. */}
         {trade.status === 'PROCESSED' && (
-          <TradeMediaSection
-            aiAnalysis={trade.aiAnalysis}
-            tradeId={trade.id}
-          />
+          <TradeMediaSection view={analysisView(readAnalysis(trade.aiAnalysis), trade.closedAt, new Date())} tradeId={trade.id} />
         )}
 
         <header className="space-y-3">

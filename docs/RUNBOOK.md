@@ -40,12 +40,12 @@ These are the variables the code actually reads.
 | `NEXT_PUBLIC_APP_URL` | links inside emails | Falls back to `http://localhost:3000` if unset, which breaks every email link |
 | `RESEND_API_KEY`, `EMAIL_FROM` | all email | |
 | `TEST_EMAIL_OVERRIDE` | non-prod only | Redirects league-wide blasts to one address. **Must be absent in Production.** Magic-link emails ignore it |
-| `GOOGLE_GENERATIVE_AI_API_KEY` | AI trade media | Read implicitly by `@ai-sdk/google` |
+| `AI_GATEWAY_API_KEY` | AI trade takes | Vercel AI Gateway key, read implicitly by the AI SDK. Preview and Production share the prepaid credits |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in | Each environment's URL must be on the OAuth redirect list |
 | `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | media library, uploads | |
 | `NEXT_PUBLIC_GA_MEASUREMENT_ID` | analytics | Production only. Leave unset on Preview |
 
-Not used, despite appearing in older docs: `DIRECT_URL`, `AUTH_SECRET`, `GEMINI_API_KEY`.
+Not used, despite appearing in older docs: `DIRECT_URL`, `AUTH_SECRET`, `GEMINI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` (replaced by the AI Gateway).
 
 Mark real secrets as **Sensitive** in Vercel. After changing any variable, **redeploy**, because Vercel doesn't apply changes to existing deployments.
 
@@ -183,7 +183,7 @@ To rehearse against Neon, repeat steps 3–5 against a Neon branch's **direct** 
 | 6 | Promote a legal AAA player | Applies, and appears in `/transactions` |
 | 7 | Press Sync Stats twice | The second press says wait N hours |
 | 8 | Propose and accept a small trade | Players move, locks clear, a `TRADE` entry appears in history |
-| 9 | Trade email and AI media | Email lands (on preview, at the override address); AI takes appear within a minute |
+| 9 | Trade email and AI takes | Email lands (on preview, at the override address); the trade page says the takes are being written, then shows them within a minute; the Commish Center's AI card shows the spend |
 | 10 | `/draft` | Year is current season + 1, order intact |
 | 11 | `/history`, `/history/rules`, `/history/champions` | Content present, not blank |
 | 12 | Search a pre-2026 player in `/transactions` | `LEGACY` rows appear |

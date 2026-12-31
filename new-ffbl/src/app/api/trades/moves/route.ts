@@ -5,8 +5,12 @@ import { NextResponse } from 'next/server';
 import { requireSession } from '@/server/auth';
 import { forbidden, parseBody, route } from '@/server/http';
 import { updateMoves } from '@/server/trades/engine';
+import { tradeExecuted } from '@/server/trades/announce';
 import { emailHeldTrade } from '@/server/trades/held-email';
 import { UpdateMovesBodySchema } from '@/server/trades/schemas';
+
+// Room for the AI takes, which run after the response (Next's after()).
+export const maxDuration = 60;
 
 export const POST = route(async (request: Request) => {
   const viewer = await requireSession();
@@ -16,14 +20,8 @@ export const POST = route(async (request: Request) => {
   const result = await updateMoves({ userId: viewer.id, teamId: viewer.teamId }, body);
   await emailHeldTrade(body.tradeId, result);
 
-  // AI coverage for the completed trade, as on approval (background; reworked in step 7, PLAN A2).
-  if (result.executed) {
-    fetch(`${new URL(request.url).origin}/api/ai/generate-trade-media`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tradeId: body.tradeId }),
-    }).catch((err) => console.error('Failed to trigger AI Media:', err));
-  }
+  // A completed trade: the league email now, the AI takes after the response (server/trades/announce.ts).
+  if (result.executed) await tradeExecuted(body.tradeId);
 
   return NextResponse.json(result, { status: 200 });
 });

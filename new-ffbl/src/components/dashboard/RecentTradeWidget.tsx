@@ -3,6 +3,14 @@ import AiText from '@/components/ui/AiText';
 import { prisma } from '@/lib/prisma';
 import { Bot } from 'lucide-react';
 import Link from 'next/link';
+import { readAnalysis, type TakeKey } from '@/server/ai/analysis';
+
+const TAKE_NAMES: { key: TakeKey; name: string }[] = [
+  { key: 'stathead', name: 'Stats Guy' },
+  { key: 'scout', name: 'Dynasty Guy' },
+  { key: 'familyGuy', name: 'Family Guy' },
+  { key: 'seinfeld', name: 'The Comedian' },
+];
 
 export default async function RecentTradeWidget() {
   const trade = await prisma.trade.findFirst({
@@ -13,31 +21,13 @@ export default async function RecentTradeWidget() {
     }
   });
 
-  if (!trade || !trade.aiAnalysis) return null;
-
-  const aiData: any = trade.aiAnalysis;
-
-  // 1. Gather all personas and filter out the failed/fallback generations
-  const availableSnippets = [
-    { name: 'Stats Guy', text: aiData.theStathead },
-    { name: 'Dynasty Guy', text: aiData.theScout },
-    { name: 'Family Guy', text: aiData.theShockJock },
-    { name: 'The Comedian', text: aiData.theSeinfeld }
-  ].filter(s => 
-    s.text && 
-    !s.text.includes("technical difficulties") && 
-    !s.text.includes("grabbing a hot dog") && 
-    !s.text.includes("dead air") && 
-    s.text !== "Analysis unavailable."
-  );
-
-  // 2. Pick a random persona from the successful ones
-  const randomSelection = availableSnippets.length > 0 
-    ? availableSnippets[Math.floor(Math.random() * availableSnippets.length)]
-    : { name: 'Network', text: "This deal completely shifts the balance of power in the FFBL. Let's see how it plays out." };
-
-  const snippet = randomSelection.text;
-  const personaName = randomSelection.name;
+  // A random one of the trade's takes; none yet (or none came through), no widget.
+  const takes = readAnalysis(trade?.aiAnalysis)?.takes ?? {};
+  const available = TAKE_NAMES.filter((t) => takes[t.key]);
+  if (!trade || available.length === 0) return null;
+  const pick = available[Math.floor(Math.random() * available.length)];
+  const snippet = takes[pick.key];
+  const personaName = pick.name;
 
   const teamsInvolved = Array.from(new Set(trade.assets.map(a => a.fromTeam.name)));
 
