@@ -96,14 +96,25 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
     PROCESSED: "bg-blue-100 text-blue-700",
   };
 
+  // A completed trade is a record, not an offer (owner, 2027-01-01): it's titled by its teams, proposer
+  // first, and says when it went through.
+  const completed = status === 'PROCESSED';
+  const teamsTitle = [trade.initiatingTeamId, ...involvedTeamIds.filter((id) => id !== trade.initiatingTeamId)].map((id) => teamDictionary[id]);
+  const title = completed
+    ? teamsTitle.length === 2
+      ? `${teamsTitle[0]} ⇄ ${teamsTitle[1]}`
+      : `${teamsTitle.slice(0, -1).join(', ')}, and ${teamsTitle.at(-1)}`
+    : isInitiator
+      ? 'Your Proposal'
+      : `Offer from ${initiatorName}`;
+  const closedOn = trade.closedAt?.toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' });
+
   const header = (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <Link href="/trades" aria-label="Back to trades" className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 font-bold">&larr;</Link>
-      <h1 className="text-xl font-bold text-slate-900">
-        {isInitiator ? "Your Proposal" : `Offer from ${initiatorName}`}
-      </h1>
+      <h1 className="text-xl font-bold text-slate-900">{title}</h1>
       <span className={`text-sm px-3 py-1 rounded-full uppercase tracking-wider font-bold ${statusColors[status] || 'bg-slate-100 text-slate-700'}`}>
-        {status}
+        {completed ? `✓ Completed${closedOn ? ` ${closedOn}` : ''}` : status}
       </span>
       {status === 'PENDING' && trade.expiresAt && (
         <span className="text-sm font-medium text-slate-500">{expiryText(trade.expiresAt, now)}</span>
@@ -180,11 +191,6 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
     <div className="h-full bg-slate-50 min-h-screen px-4 py-8">
       <div className="max-w-5xl mx-auto w-full space-y-8">
 
-        {/* The AI takes lead a completed trade's page. */}
-        {trade.status === 'PROCESSED' && (
-          <TradeMediaSection view={analysisView(readAnalysis(trade.aiAnalysis), trade.closedAt, new Date())} tradeId={trade.id} />
-        )}
-
         <header className="space-y-3">
           {header}
           {statusNotice || null}
@@ -196,7 +202,7 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
           )}
         </header>
 
-        <TradeSummary teams={summaryTeams} />
+        <TradeSummary teams={summaryTeams} completed={completed} />
 
         {/* The diagram earns its space only with 3+ teams, where the cards alone get hard to follow. */}
         {involvedTeamIds.length > 2 && (
@@ -205,6 +211,9 @@ export default async function TradeDetailsPage({ params }: { params: Promise<{ t
             <TradeFlowDiagram tradeAssetsList={uiAssets} involvedTeamIds={involvedTeamIds} teamNames={teamDictionary} />
           </section>
         )}
+
+        {/* A completed trade reads like a story (owner, 2027-01-01): the deal, then the AI's verdict and takes. */}
+        {completed && <TradeMediaSection view={analysisView(readAnalysis(trade.aiAnalysis), trade.closedAt, new Date())} tradeId={trade.id} />}
 
         {acceptMoves && (
           <AcceptMovesSection tradeId={trade.id} data={acceptMoves} blockedReason={actBlocked} secondaryActions={responding ? actions : undefined} />

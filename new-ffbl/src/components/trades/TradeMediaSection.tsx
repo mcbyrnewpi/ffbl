@@ -190,7 +190,7 @@ export default function TradeMediaSection({ view, tradeId }: { view: AnalysisVie
 
   if (view.state === 'writing') {
     return (
-      <div className="mb-8 flex items-center gap-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm" role="status">
+      <div className="flex items-center gap-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm" role="status">
         <div className="h-8 w-8 shrink-0 animate-spin rounded-full border-4 border-slate-200 border-t-blue-600" aria-hidden />
         <p className="text-sm font-semibold text-slate-600">The verdict and takes on this trade are being written. They&apos;ll show here in a minute or two.</p>
       </div>
@@ -200,7 +200,7 @@ export default function TradeMediaSection({ view, tradeId }: { view: AnalysisVie
   if (view.state === 'missing') {
     if (!isCommish) return null;
     return (
-      <div className="mb-8 flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center sm:justify-between">
         <div className="text-sm text-slate-700">
           <p className="font-bold">This trade has no AI analysis yet.</p>
           {view.overCap && <p className="mt-1">{OVER_CAP} Running them now goes over the cap.</p>}
@@ -215,7 +215,7 @@ export default function TradeMediaSection({ view, tradeId }: { view: AnalysisVie
   const active = tabs.find((t) => t.id === activeTab) ?? tabs[0];
 
   return (
-    <div className="relative z-20 mb-10 animate-in fade-in slide-in-from-top-4 duration-500">
+    <section aria-labelledby="trade-analysis" className="relative z-20 animate-in fade-in duration-500">
       {isCommish && view.incomplete && (
         <div className="mb-6 flex flex-col items-center justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50 p-4 shadow-sm md:flex-row">
           <div className="flex items-start gap-3 text-sm text-amber-900">
@@ -229,22 +229,18 @@ export default function TradeMediaSection({ view, tradeId }: { view: AnalysisVie
         </div>
       )}
 
-      <div className="mb-4">
-        <div className="flex items-center gap-3">
-          <div className="shrink-0 rounded-lg border border-slate-700 bg-slate-900 p-2 text-emerald-400 shadow-md">
-            <Bot size={24} aria-hidden />
-          </div>
-          <div>
-            <h2 className="text-2xl font-black uppercase leading-none tracking-tight text-slate-900">FFBL Media Network</h2>
-            <p className="mt-1 text-sm font-bold uppercase tracking-widest text-slate-500">Trade Reaction & Grades</p>
-          </div>
-        </div>
+      <div className="mb-3 flex items-center gap-2">
+        <Bot size={20} className="text-slate-500" aria-hidden />
+        <h2 id="trade-analysis" className="text-lg font-semibold text-slate-900">
+          Trade analysis
+        </h2>
+        <span className="text-xs font-medium text-slate-500">by AI</span>
       </div>
 
       {view.verdict && <VerdictCard verdict={view.verdict} />}
 
       {active && <Takes active={active} tabs={tabs} takes={view.takes} isDropdownOpen={isDropdownOpen} setIsDropdownOpen={setIsDropdownOpen} setActiveTab={setActiveTab} />}
-    </div>
+    </section>
   );
 }
 
@@ -268,8 +264,12 @@ function Takes({
   const ActiveIcon = active.icon;
   const theme = THEMES[active.id];
   return (
-    <>
-      <div className="mb-3 flex justify-end">
+    <section aria-labelledby="trade-takes">
+      {/* The takes get their own heading, so they read as a section after the verdict (owner, 2027-01-01). */}
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <h3 id="trade-takes" className="text-sm font-black uppercase tracking-wider text-slate-900">
+          The takes
+        </h3>
         <div className="relative z-50 w-full sm:w-64">
           <button
             onClick={() => setIsDropdownOpen(!isDropdownOpen)}
@@ -325,6 +325,6 @@ function Takes({
         </div>
         <AiText text={takes[active.id]} className={`p-6 text-sm font-medium leading-relaxed md:p-8 ${theme.text}`} />
       </div>
-    </>
+    </section>
   );
 }
